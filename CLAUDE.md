@@ -29,7 +29,7 @@ A 16-bit, pixel-art "mission control" page with countdowns to upcoming rocket la
 - **Web Audio**: optional beeps and rumble (off by default).
 - **Fonts:** self-hosted Pixelify Sans and VT323 (`fonts/`, Latin + Latin Extended, `.woff2`) under the SIL OFL 1.1. The license files must stay alongside the fonts.
 - **Data:** [Launch Library 2](https://thespacedevs.com/llapi) by The Space Devs, free unauthenticated tier (**15 requests/hour per IP**). Credit it in the footer.
-- **Local dev server:** `dev/serve.ps1` (PowerShell 5.1, no install needed). It is git-ignored and never deployed.
+- **Local dev server:** `dev/serve.mjs`, run with Node.js (v20.11+; the owner has v26). It uses only Node's built-in modules: no npm packages, no `package.json`. It is git-ignored and never deployed. Node and npm are used only for local tooling, never by the website itself.
 
 ## File layout
 
@@ -42,7 +42,7 @@ fonts/            4 woff2 files + OFL-PixelifySans.txt + OFL-VT323.txt
 _config.yml       GitHub Pages: excludes CLAUDE.md / CLAUDE.local.md from the published site
 CLAUDE.md         This file (in the repo, not on the website)
 CLAUDE.local.md   Optional private notes for Claude; git-ignored, never committed
-dev/serve.ps1     Local-only preview server (git-ignored)
+dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
 .claude/          Local Claude Code config, e.g. launch.json with server name "site" (git-ignored)
 ```
 
@@ -129,18 +129,19 @@ dev/serve.ps1     Local-only preview server (git-ignored)
 ## Local development
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File dev\serve.ps1
+node dev/serve.mjs
 ```
 
-Run it from the project folder, then open http://localhost:8765/ and press Ctrl+C to stop. In Claude Code, `preview_start` with the name `site` runs the same thing.
+Run it from the project folder (an optional port can follow, e.g. `node dev/serve.mjs 8766`), then open http://localhost:8765/ and press Ctrl+C to stop. In Claude Code, `preview_start` with the name `site` runs the same thing.
+
+**PowerShell note:** the owner's PowerShell execution policy is the Windows default, so `npm.ps1` is blocked there. Use `npm.cmd` / `npx.cmd` if npm is ever needed, and **never change the execution policy**. Running `node` itself is unaffected.
 
 The server:
-- binds a TCP socket to **127.0.0.1 only** and needs no admin rights;
-- makes no firewall, URL-ACL or execution-policy changes (`Bypass` applies to that one process only);
+- listens on **127.0.0.1 only**, needs no admin rights, and makes no firewall or system changes;
 - answers only requests whose Host header is localhost, and only GET and HEAD;
-- serves only allowlisted file types inside the project. Never dot-files, `dev/`, symlinks or junctions, and it blocks traversal and Windows path tricks.
+- serves only allowlisted file types inside the project. Never dot-files, `dev/`, `node_modules/`, or anything reached through a symlink or junction, and it blocks traversal and Windows path tricks.
 
-Keep those properties if the server is ever changed.
+Keep those properties if the server is ever changed, and keep it dependency-free.
 
 **Testing tips**
 - Clear site data (F12 → Application → Clear site data) to force a fresh fetch.
