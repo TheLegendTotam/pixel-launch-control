@@ -259,7 +259,7 @@ function openDetail(l){
 /* ---------- router + ticker ---------- */
 function route(){
  const h=location.hash.slice(1)||'map';let v='map';
- if(h=='lineup')v='lineup';else if(h.startsWith('launch-')&&byId[h.slice(7)]){v='detail';openDetail(byId[h.slice(7)])}
+ if(h=='lineup')v='lineup';else if(h.startsWith('launch-')&&Object.prototype.hasOwnProperty.call(byId,h.slice(7))){v='detail';openDetail(byId[h.slice(7)])}
  if(v!='detail'&&dS){dS.keep=false;active.delete(dS);clearT();cur=null}
  for(const s of $$('.view'))s.hidden=s.id!='v-'+v;
  for(const a of $$('.tabs a'))a.setAttribute('aria-current',a.hash=='#'+v||(v=='detail'&&a.hash=='#map')?'page':'false');
