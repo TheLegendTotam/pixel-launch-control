@@ -90,6 +90,42 @@ dev/serve.ps1     Local-only preview server (git-ignored)
 - **Fetch:** `credentials:'omit'`, `referrerPolicy:'no-referrer'`, 12 s timeout, `Accept: application/json` only (no custom headers, so no CORS preflight).
 - **No credentials anywhere.** If a paid API key is ever needed, it cannot go in client-side code on GitHub Pages; that would need a server or proxy (discuss first). Local-only secrets go in `.env`, which is git-ignored.
 
+## Cost guardrails (goal: $0 per year, apart from an optional domain)
+
+**Current state:** nothing in this project can bill anyone, at any traffic level. The site has no backend, database, analytics or API keys, and no service in it is linked to a payment method.
+- **GitHub Pages and Actions:** free for public repos. Pages has soft limits (about 100 GB transfer a month, a 1 GB site, about 10 builds an hour). Going over them leads to throttling or a warning, never a charge.
+- **Launch Library 2:** has no billing at all. Each visitor uses their own 15-requests-per-hour allowance.
+- **Size:** the published site is about 110 KB, and a first visit downloads about 80 KB.
+
+**Rules for any change:**
+1. **No paid or metered service without the owner's explicit approval.** Point out any cost implications before proposing a change.
+2. **Only use free tiers with a hard cap that fails closed**, meaning they stop or error at the limit and never bill.
+   - **Acceptable:** GitHub Pages and Actions on a public repo, Cloudflare Workers Free (100k requests/day, then errors), Cloudflare Web Analytics.
+   - **Not acceptable:** Firebase Blaze, AWS, Google Cloud, Azure, or any plan whose spending controls are alerts only.
+   - Re-check current pricing and terms before adopting any service; free tiers change.
+3. **No API keys in client-side code, ever.** If a key or higher API limits are needed, discuss a Cloudflare Workers Free proxy first. It would need:
+   - the key stored as a Worker secret
+   - a shared 15-minute cache
+   - an Origin allowlist
+   - a per-IP rate limit
+   - a fallback when the daily cap is reached
+4. **Keep the repo public.** Pages on a private repo needs a paid plan, and Actions minutes for private repos are metered.
+5. **No Git LFS, Packages or Codespaces, and no large media.** Keep the published site under 5 MB.
+6. **Keep the existing protections:**
+   - the 15-minute cache, back-off after errors and built-in fallback
+   - the CSP's single `connect-src` host, which stops the page calling any other (possibly paid) service
+   - no new external hosts without updating the CSP and getting approval
+7. **A scheduled data-refresh Action** (fetching launch data into a static JSON file) would be $0. However, it would auto-commit to `main` and redeploy the site, which breaks the deploy-approval rule, so it needs explicit approval as a standing exception, or a separate data branch.
+
+**Owner-side settings** (account settings only the owner can change):
+- **GitHub → Settings → Billing and licensing:** either have no payment method, or set $0 budgets with "Stop usage when budget limit is reached" for Actions, Packages, Codespaces, Git LFS and Copilot.
+- **Custom domain, if added:**
+  - pick a registrar whose renewal price matches the first-year price
+  - turn off paid add-ons; GitHub Pages provides free HTTPS, so no paid "SSL" is needed
+  - keep auto-renew on, with a reminder before renewal
+  - verify the domain in GitHub (Settings → Pages → Verified domains) to prevent takeover
+  - the CSP needs no change, because `'self'` covers whatever domain serves the site
+
 ## Local development
 
 ```powershell
