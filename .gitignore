@@ -28,6 +28,9 @@ $RECYCLE.BIN/
 .idea/
 .claude/
 
+# Local development tools (never committed, so never deployed to GitHub Pages)
+dev/
+
 # Dependencies and build output (if a build step is added later)
 node_modules/
 dist/

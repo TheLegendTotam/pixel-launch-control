@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const U=(m,d,h,mi)=>Date.UTC(2026,m-1,d,h,mi);
 
-const SITES={
+const KNOWN_SITES={
  vsfb:{n:'Vandenberg SFB',c:'California, USA',lat:34.7,lon:-120.6},
  cape:{n:'Cape Canaveral / KSC',c:'Florida, USA',lat:28.5,lon:-80.6},
  wal:{n:'Wallops Flight Facility',c:'Virginia, USA',lat:37.9,lon:-75.5},
@@ -31,7 +31,8 @@ const R={
  sslv:{n:'SSLV',hm:34,cw:9,st:[[26,'#efefef'],[4,'#6f82a3'],[14,'#efefef']],fa:{h:14,w:9,c:'#f4f4f4'},fact:'ISRO’s small launcher: three solid stages plus a liquid trim module.'},
  zep:{n:'Zéphyr',hm:19,cw:7,st:[[16,'#2c3d6e'],[2,'#ffffff'],[6,'#2c3d6e']],fa:{h:6,w:7,c:'#ffffff'},fact:'Small French launcher from Latitude, on its first flight.'}
 };
-const L=[
+/* Built-in snapshot (Nov 29, 2026): shown until live data arrives, and whenever the live feed can't be reached. */
+const FALLBACK=[
  {id:'ussf-380',m:'USSF-380',r:'f9',p:'SpaceX',s:'vsfb',t:U(11,30,4,22),st:'GO'},
  {id:'kinetica-dec1',m:'Unknown payload',r:'kin',p:'CAS Space',s:'hai',t:U(12,1,1,45),st:'GO'},
  {id:'kz11-dec2',m:'Unknown payload',r:'kz11',p:'ExPace',s:'jiu',t:U(12,2,11,55),st:'GO'},
@@ -50,7 +51,99 @@ const L=[
  {id:'zephyr-1',m:'Maiden flight',r:'zep',p:'Latitude',s:'etl',net:'Dec 2026',st:'TBD'},
  {id:'ussf-75',m:'USSF-75',r:'fh',p:'SpaceX',s:'cape',net:'2026',st:'TBD'}
 ];
-const byId=Object.fromEntries(L.map(l=>[l.id,l]));
+
+/* ---------- schedule state ---------- */
+let SITES={...KNOWN_SITES},L=[],byId={},order=[];
+function setData(list,sites){
+ SITES=sites;L=list;byId=Object.fromEntries(L.map(l=>[l.id,l]));
+ order=[...L].sort((a,b)=>(a.t||9e15)-(b.t||9e15));
+}
+
+/* ---------- live data: Launch Library 2 (The Space Devs), free tier, no key ----------
+   Everything from the API is treated as untrusted: text is cleaned and length-capped,
+   ids/keys are reduced to [a-z0-9-], numbers are range-checked, statuses come from a
+   fixed list, and no API-provided URLs or images are ever used. All text still goes
+   through esc() or textContent when rendered. */
+const API='https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=25&mode=normal';
+const CACHE_KEY='plc-ll2-v1',TTL=15*60e3,FAIL_WAIT=5*60e3,SNAP=Date.UTC(2026,10,29);
+const BAD_CH=c=>c<32||(c>=0x7f&&c<=0x9f)||(c>=0x200b&&c<=0x200f)||(c>=0x2028&&c<=0x202e)||(c>=0x2066&&c<=0x2069)||c==0xfeff; // control, zero-width and text-direction characters
+const clean=(s,n=90)=>typeof s=='string'?[...s].filter(ch=>!BAD_CH(ch.codePointAt(0))).join('').replace(/\s+/g,' ').trim().slice(0,n):'';
+const norm=s=>clean(s).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
+const num=(v,lo,hi)=>{v=typeof v=='number'?v:parseFloat(v);return Number.isFinite(v)&&v>=lo&&v<=hi?v:null};
+const store={
+ get(){try{const v=JSON.parse(localStorage.getItem(CACHE_KEY));return v&&typeof v=='object'?v:null}catch(e){return null}},
+ set(v){try{localStorage.setItem(CACHE_KEY,JSON.stringify(v))}catch(e){}}
+};
+/* Keep only the fields we use, so the cache stays small. */
+const compact=x=>({id:x.id,slug:x.slug,name:x.name,net:x.net,np:x.net_precision&&x.net_precision.name,st:x.status&&x.status.abbrev,
+ lsp:x.launch_service_provider&&x.launch_service_provider.name,rn:x.rocket&&x.rocket.configuration&&x.rocket.configuration.name,
+ rf:x.rocket&&x.rocket.configuration&&x.rocket.configuration.full_name,mn:x.mission&&x.mission.name,
+ loc:x.pad&&x.pad.location&&x.pad.location.name,cty:x.pad&&x.pad.country&&x.pad.country.name,
+ lat:x.pad&&x.pad.latitude,lon:x.pad&&x.pad.longitude});
+
+const SITE_ALIAS={vsfb:['Vandenberg'],cape:['Cape Canaveral','Kennedy Space Center'],wal:['Wallops'],kou:['Guiana','Kourou'],and:['Andøya','Andoya'],
+ hai:['Haiyang'],jiu:['Jiuquan'],wen:['Wenchang'],shar:['Satish Dhawan','Sriharikota'],mah:['Mahia','Onenui'],etl:['Etlaq','Duqm']};
+const ROCKET_ALIAS={f9:['Falcon 9'],fh:['Falcon Heavy'],kin:['Kinetica 1','Kinetica-1'],kz11:['Kuaizhou 11','Kuaizhou-11'],lm12:['Long March 12'],
+ a62:['Ariane 62'],vegc:['Vega C','Vega-C'],el:['Electron'],spec:['Spectrum'],vik:['Vikram-1','Vikram 1','Vikram-I'],sslv:['SSLV'],zep:['Zephyr','Zéphyr']};
+/* Approximate heights (m) for rockets that have no hand-drawn sprite yet. */
+const HEIGHTS=[['starship',121],['newglenn',98],['soyuz',46],['vulcan',62],['atlasv',58],['h3',57],['h2a',53],['pslv',44],['lvm3',43],['gslv',50],
+ ['longmarch',50],['zhuque',49],['tianlong',52],['ceres',20],['kuaizhou',20],['jielong',23],['gravity',30],['neutron',43],['antares',42],['minotaur',24],
+ ['pegasus',17],['alpha',29],['angara',55],['proton',58],['epsilon',26],['nuri',47],['eris',23],['terran',33]];
+const BANDS=['#2a5bd7','#d23b3b','#3b3f48','#ff7a1a','#6f82a3','#2c3d6e'];
+const STATUS={Go:'GO',TBC:'TBC',TBD:'TBD',Hold:'HOLD','In Flight':'FLY',Success:'DONE',Failure:'FAIL','Partial Failure':'FAIL'};
+const STATUS_TXT={GO:'Go for launch',TBC:'Time to be confirmed',TBD:'Date to be determined',HOLD:'On hold',FLY:'In flight',DONE:'Launched successfully',FAIL:'Launch failure'};
+const findAlias=(table,test)=>Object.keys(table).find(k=>table[k].some(a=>test(norm(a))));
+
+function rocketKey(c){
+ const n=norm(c.rn),f=norm(c.rf);
+ const k=findAlias(ROCKET_ALIAS,a=>a==n||a==f||f.startsWith(a+'block'));
+ if(k)return k;
+ const label=clean(c.rf||c.rn,40)||'Unknown rocket',id='x'+(f||n).slice(0,24);
+ if(!R[id]){
+  const hit=HEIGHTS.find(([p])=>f.includes(p)||n.includes(p)),hm=hit?hit[1]:40;
+  const px=Math.round(Math.min(hm,75)*1.85),fh=Math.max(6,Math.round(px*.18)),body=px-fh,low=Math.max(4,Math.round(body*.62));
+  const band=BANDS[[...id].reduce((a,ch)=>a+ch.charCodeAt(0),0)%BANDS.length],cw=hm>55?13:hm<22?7:9;
+  R[id]={n:label,hm,cw,st:[[low,'#ececec'],[3,band],[Math.max(2,body-low-3),'#ececec']],fa:{h:fh,w:cw,c:'#f4f4f4'},
+   fact:'Live listing from Launch Library 2. This rocket has no hand-drawn sprite yet, so it gets a generic one; height is approximate.'};
+ }
+ return id;
+}
+function siteKey(c,sites){
+ const loc=norm(c.loc),k=loc&&findAlias(SITE_ALIAS,a=>loc.includes(a));
+ if(k)return k;
+ const id='p'+(loc.slice(0,24)||'unknown');
+ if(!sites[id]){
+  const parts=clean(c.loc,80).split(',').map(s=>s.trim()).filter(Boolean),lat=num(c.lat,-90,90),lon=num(c.lon,-180,180);
+  sites[id]={n:parts[0]||'Unknown site',c:parts.slice(1).join(', ')||clean(c.cty,40)||'—',lat,lon,nomap:lat==null||lon==null};
+ }
+ return id;
+}
+function netLabel(ms,prec){
+ const d=new Date(ms),M=d.toLocaleString('en-US',{month:'short',timeZone:'UTC'}),Y=d.getUTCFullYear(),p=norm(prec),q=p.match(/\d/);
+ if(p=='day')return `${M} ${d.getUTCDate()}, ${Y}`;
+ if(p=='month')return `${M} ${Y}`;
+ if(p.startsWith('quarter')&&q)return `Q${q[0]} ${Y}`;
+ if(p.startsWith('half')&&q)return `H${q[0]} ${Y}`;
+ return String(Y);
+}
+function mapLaunches(raw){
+ const sites={...KNOWN_SITES},out=[],seen=new Set();
+ if(!Array.isArray(raw))return null;
+ raw.slice(0,40).forEach((c,i)=>{
+  if(!c||typeof c!='object')return;
+  const ms=Date.parse(c.net);if(!Number.isFinite(ms))return;
+  let id=String(c.slug||c.id||'').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,80)||'launch-'+i;
+  while(seen.has(id))id+='-'+i;seen.add(id);
+  const exact=['second','minute','hour',''].includes(norm(c.np));
+  const name=clean(c.name,160),afterBar=name.includes('|')?name.split('|').slice(1).join('|').trim():'';
+  const l={id,m:clean(c.mn)||afterBar||'Unknown payload',r:rocketKey(c),p:clean(c.lsp,60)||'Unknown provider',s:siteKey(c,sites),st:Object.prototype.hasOwnProperty.call(STATUS,c.st)?STATUS[c.st]:'TBD'};
+  if(exact)l.t=ms;else l.net=netLabel(ms,c.np);
+  out.push(l);
+ });
+ if(!out.length)return null;
+ for(const k of Object.keys(sites))if(!out.some(l=>l.s==k)&&!KNOWN_SITES[k])delete sites[k];
+ return{list:out,sites};
+}
 
 /* ---------- pixel helpers ---------- */
 const rgb=h=>{const n=parseInt(h.slice(1),16);return[n>>16,n>>8&255,n&255]};
@@ -92,7 +185,7 @@ function build(s){
  out.forEach((r,j)=>r.forEach((col,i)=>{if(col){c.fillStyle=col;c.fillRect(i,j,1,1)}}));
  return{W,H,cx,img:cv,eng:engs,bodyL:x0};
 }
-const SPR={};for(const k in R)SPR[k]=build(R[k]);
+const SPR={};const sprite=k=>SPR[k]||(SPR[k]=build(R[k]));
 
 const FR=['#ffffff','#fff6c2','#ffe066','#ffb02e','#ff7a1a','#e84a1c','#b02a17','#6e1a12'];
 function flame(ctx,x,y,w,len){
@@ -123,7 +216,7 @@ function padBg(sp,W,H,gy,rx){
  return{img:cv,tx,th};
 }
 function mkScene(cv,key,mode){
- const sp=SPR[key],ctx=cv.getContext('2d'),W=cv.width,H=cv.height,pad=mode=='pad';
+ const sp=sprite(key),ctx=cv.getContext('2d'),W=cv.width,H=cv.height,pad=mode=='pad';
  const gy=pad?226:144,rx=pad?250:Math.floor(W/2),bg=pad?padBg(sp,W,H,gy,rx):null;
  const s={ph:'idle',y:0,v:0,t0:0,parts:[],gone:false,keep:false};
  s.draw=now=>{
@@ -167,7 +260,6 @@ function cd(l,now){
 }
 const fLoc=t=>new Date(t).toLocaleString([],{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 const fUtc=t=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
-const order=[...L].sort((a,b)=>(a.t||9e15)-(b.t||9e15));
 
 /* ---------- 16-bit map ---------- */
 const B=[[85,[[-90,-62],[-60,-20],[12,28],[45,62]]],[80,[[-120,-75],[-72,-18],[52,68],[92,108]]],[75,[[-125,-80],[-58,-20],[66,180]]],
@@ -204,8 +296,10 @@ let site=null;
 const nextL=()=>order.find(l=>l.t&&l.t>Date.now()-6e5);
 const icon='<svg viewBox="0 0 9 18" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="0" width="1" height="1" fill="#f4f4f4"/><rect x="3" y="1" width="3" height="3" fill="#e8e8e8"/><rect x="3" y="4" width="3" height="8" fill="#e8e8e8"/><rect x="3" y="1" width="1" height="11" fill="#ffffff"/><rect x="5" y="2" width="1" height="10" fill="#a9adb9"/><rect x="4" y="6" width="1" height="2" fill="#3b7bd8"/><rect x="1" y="9" width="2" height="4" fill="#c0392b"/><rect x="6" y="9" width="2" height="4" fill="#8e2a20"/><rect x="3" y="12" width="3" height="1" fill="#55556a"/><rect x="3" y="13" width="3" height="2" fill="#ff7a1a"/><rect x="4" y="15" width="1" height="2" fill="#ffd23f"/></svg>';
 function renderMarks(){const nx=nextL();
- $('#marks').innerHTML=Object.entries(SITES).map(([k,s])=>{const n=L.filter(l=>l.s==k).length;
- return `<button class="mk" data-s="${k}" aria-pressed="${k==site}" style="left:${(s.lon+180)/360*100}%;top:${(85-s.lat)/145*100}%" aria-label="${esc(s.n)}, ${n} launches">${nx&&nx.s==k?'<i class="ping"></i>':''}${icon}<b>${n}</b><span class="bev">${esc(s.n)}</span></button>`}).join('')}
+ if(site&&!SITES[site])site=null;
+ $('#marks').innerHTML=Object.entries(SITES).map(([k,s])=>{const n=L.filter(l=>l.s==k).length;if(!n||s.nomap)return '';
+ const lat=Math.max(-58,Math.min(83,s.lat));
+ return `<button class="mk" data-s="${k}" aria-pressed="${k==site}" style="left:${(s.lon+180)/360*100}%;top:${(85-lat)/145*100}%" aria-label="${esc(s.n)}, ${n} launches">${nx&&nx.s==k?'<i class="ping"></i>':''}${icon}<b>${n}</b><span class="bev">${esc(s.n)}</span></button>`}).join('')}
 $('#marks').addEventListener('click',e=>{const b=e.target.closest('.mk');if(!b)return;site=site==b.dataset.s?null:b.dataset.s;renderList()});
 $('#clr').addEventListener('click',()=>{site=null;renderList()});
 function renderList(){
@@ -216,12 +310,15 @@ function renderList(){
 }
 
 /* ---------- lineup ---------- */
-const rowS={};
-$('#row').innerHTML=order.map(l=>{const w=SPR[l.r].W+16;return `<a class="card" href="#launch-${l.id}"><canvas width="${w}" height="150" style="--w:${w}" data-row="${l.id}" aria-hidden="true"></canvas><span class="gr"><span class="rn">${esc(R[l.r].n)}</span><span class="ms">${esc(l.m)}</span><span class="cd" data-cd="${l.id}"></span></span></a>`}).join('');
-for(const cv of $$('[data-row]')){const l=byId[cv.dataset.row],s=mkScene(cv,l.r,'row');rowS[l.id]=s;if(l.t&&Date.now()>l.t){s.gone=true;s.ph='done';s.draw(0)}}
-$('#all').addEventListener('click',()=>order.forEach((l,i)=>setTimeout(()=>rowS[l.id].launch(),i*160)));
+let rowS={};
+function renderRow(){
+ for(const s of Object.values(rowS))active.delete(s);rowS={};
+ $('#row').innerHTML=order.map(l=>{const w=sprite(l.r).W+16;return `<a class="card" href="#launch-${l.id}"><canvas width="${w}" height="150" style="--w:${w}" data-row="${l.id}" aria-hidden="true"></canvas><span class="gr"><span class="rn">${esc(R[l.r].n)}</span><span class="ms">${esc(l.m)}</span><span class="cd" data-cd="${l.id}"></span></span></a>`}).join('');
+ for(const cv of $$('[data-row]')){const l=byId[cv.dataset.row],s=mkScene(cv,l.r,'row');rowS[l.id]=s;if(l.t&&Date.now()>l.t){s.gone=true;s.ph='done';s.draw(0)}}
+}
+$('#all').addEventListener('click',()=>order.forEach((l,i)=>setTimeout(()=>rowS[l.id]&&rowS[l.id].launch(),i*160)));
 $('#rst').addEventListener('click',()=>Object.values(rowS).forEach(s=>s.reset()));
-const rowEl=$('#row'),stepW=()=>rowEl.querySelector('.card').offsetWidth*2;
+const rowEl=$('#row'),stepW=()=>{const c=rowEl.querySelector('.card');return c?c.offsetWidth*2:200};
 $('#pv').addEventListener('click',()=>rowEl.scrollBy({left:-stepW(),behavior:'smooth'}));
 $('#nx').addEventListener('click',()=>rowEl.scrollBy({left:stepW(),behavior:'smooth'}));
 rowEl.addEventListener('keydown',e=>{if(e.key=='ArrowRight'||e.key=='ArrowLeft'){rowEl.scrollBy({left:(e.key=='ArrowRight'?1:-1)*stepW(),behavior:'smooth'});e.preventDefault()}});
@@ -244,12 +341,15 @@ $('#sim').addEventListener('click',()=>{
  timers.push(setTimeout(()=>{beep(880,.45);liftoffFX();dS.launch()},2700));
  timers.push(setTimeout(()=>{$('#sim').disabled=false;$('#sim').textContent='↺ Reset pad'},6500));
 });
-function openDetail(l){
- cur=l;clearT();if(dS){dS.keep=false;active.delete(dS)}
+function fillInfo(l){
  const r=R[l.r],S=SITES[l.s];
  $('#dp').textContent=l.p;$('#dm').textContent=`${r.n} · ${l.m}`;$('#df').textContent=r.fact;
  $('#dl').innerHTML=[['Launch site',`${S.n}, ${S.c}`],['Your time',l.t?fLoc(l.t):'NET '+l.net],['UTC',l.t?fUtc(l.t):'Time not set yet'],
-  ['Status',{GO:'Go for launch',TBC:'Time to be confirmed',TBD:'Date to be determined'}[l.st]],['Height','≈ '+r.hm+' m']].map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+  ['Status',STATUS_TXT[l.st]||l.st],['Height','≈ '+r.hm+' m']].map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+}
+function openDetail(l){
+ cur=l;clearT();if(dS){dS.keep=false;active.delete(dS)}
+ fillInfo(l);
  dS=mkScene($('#scene'),l.r,'pad');dS.keep=true;kick(dS);
  $('#sim').disabled=false;$('#sim').textContent='▶ Simulate liftoff';
  if(l.t&&Date.now()>l.t){dS.gone=true;dS.ph='done';$('#sim').textContent='↺ Reset pad'}
@@ -276,6 +376,78 @@ function tick(){
  $('#hero').href='#launch-'+nx.id;$('#hcd').textContent=c.txt;$('#hm').textContent=`${nx.m} · ${R[nx.r].n} · ${SITES[nx.s].n}`;
  if(cur)$('#dcd').textContent=cd(cur,now).txt;
 }
-renderList();route();tick();setInterval(tick,250);
+
+/* ---------- data feed: cache, rate limits, fallback ---------- */
+let feed={mode:'fallback',at:SNAP,note:''},loading=false,refreshT=0;
+const fStamp=t=>{const d=new Date(t),same=d.toDateString()==new Date().toDateString();
+ return same?d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):d.toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})};
+function showFeed(){
+ const el=$('#feed');if(!el)return;
+ const txt={live:`Live data · updated ${fStamp(feed.at)}`,cache:`Saved live data · updated ${fStamp(feed.at)}`,
+  fallback:'Offline schedule · snapshot from Nov 29, 2026'}[feed.mode]+(feed.note?` · ${feed.note}`:'');
+ el.className='feed '+feed.mode;el.querySelector('span').textContent=txt;
+ el.title=feed.mode=='fallback'?'Live launch data could not be loaded, so a built-in schedule is shown.':'Launch data from Launch Library 2 by The Space Devs. Refreshes every 15 minutes.';
+}
+function renderAll(){
+ renderList();renderRow();
+ if(cur){const n=byId[cur.id];if(!n)route();else if(n.r!=cur.r)openDetail(n);else{cur=n;fillInfo(n)}}
+ else route();
+ tick();showFeed();
+}
+function useData(raw,mode,at,note){
+ const m=mapLaunches(raw);if(!m)return false;
+ setData(m.list,m.sites);feed={mode,at,note:note||''};return true;
+}
+function useFallback(note){setData(FALLBACK,{...KNOWN_SITES});feed={mode:'fallback',at:SNAP,note:note||''}}
+async function fetchLL2(){
+ const ac=new AbortController(),to=setTimeout(()=>ac.abort(),12e3);
+ try{
+  const r=await fetch(API,{signal:ac.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:'application/json'}});
+  if(r.status==429){
+   let s=num(r.headers.get('Retry-After'),1,86400);
+   if(!s){try{const j=await r.json(),mt=/(\d+)\s*second/i.exec(String(j&&j.detail));s=mt?num(mt[1],1,86400):null}catch(e){}}
+   return{limited:Math.max((s||0)*1e3,TTL)};
+  }
+  if(!r.ok)return{error:'HTTP '+r.status};
+  if(!/json/i.test(r.headers.get('Content-Type')||''))return{error:'unexpected response'};
+  const j=await r.json();
+  if(!j||!Array.isArray(j.results))return{error:'unexpected response'};
+  return{data:j.results.slice(0,40).map(compact)};
+ }catch(e){return{error:e&&e.name=='AbortError'?'timed out':'unreachable'}}
+ finally{clearTimeout(to)}
+}
+let nextAt=0;
+/* Delay is clamped to 30 s..1 h: browsers fire timers over ~24.8 days immediately, so an unclamped value could spin. */
+function schedule(at){nextAt=at;clearTimeout(refreshT);refreshT=setTimeout(load,Math.min(36e5,Math.max(30e3,at-Date.now())))}
+/* Cached data from an earlier visit (any age), or null. Re-validated by mapLaunches like live data. */
+function readCache(){const c=store.get()||{},at=num(c.at,0,Date.now()+6e4);return{at,data:at&&Array.isArray(c.data)?c.data:null,until:Math.min(num(c.until,0,9e15)||0,Date.now()+864e5)}}
+/* Show saved data if we have it, otherwise the built-in snapshot. */
+const useSaved=(c,note)=>{if(!(c.data&&useData(c.data,'cache',c.at,note)))useFallback(note)};
+async function load(){
+ if(loading)return;loading=true;
+ try{
+  const c=readCache(),now=Date.now();
+  if(c.data&&now-c.at<TTL){ // fresh enough: no request (another tab may have just fetched it)
+   if(feed.at!==c.at){useSaved(c);renderAll()}
+   return schedule(c.at+TTL);
+  }
+  if(c.until>now){ // still backing off after a rate limit or failure
+   useSaved(c,'live feed paused until '+fStamp(c.until));renderAll();
+   return schedule(c.until);
+  }
+  const res=await fetchLL2(),t=Date.now();
+  if(res.data&&useData(res.data,'live',t)){store.set({at:t,data:res.data});renderAll();return schedule(t+TTL)}
+  const until=t+(res.limited||FAIL_WAIT);
+  store.set({at:c.at,data:c.data,until});
+  useSaved(c,(res.limited?'rate limited':'live feed unavailable'+(res.error?` (${res.error})`:''))+', retrying '+fStamp(until));
+  renderAll();schedule(until);
+ }finally{loading=false}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()>=nextAt-1000)load()});
+
+/* First paint: saved data if there is any, otherwise the built-in snapshot; then go live. */
+useSaved(readCache());
+renderAll();setInterval(tick,250);
 addEventListener('hashchange',route);
+load();
 }

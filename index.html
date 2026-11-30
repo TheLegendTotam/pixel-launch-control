@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://ll.thespacedevs.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Pixel Launch Control</title>
 <link rel="preload" href="fonts/pixelify-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/vt323-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -13,6 +15,7 @@
   <div>
     <h1>Pixel Launch Control</h1>
     <p class="clock">UTC <b id="utc">--:--:--</b> · your time <b id="loc">--</b></p>
+    <p class="feed fallback" id="feed" role="status" aria-live="polite"><i aria-hidden="true"></i><span>Loading launch data…</span></p>
   </div>
   <a class="hero bev" id="hero" href="#map">
     <span class="lbl">Next liftoff</span>
@@ -57,8 +60,8 @@
 </main>
 
 <footer>
-  <p>Schedule snapshot from Nov 29, 2026 (Space Launch Live and SpaceNexus). Launch dates slip all the time, so check the provider before you plan around one. "NET" means no earlier than.</p>
-  <p>Rocket art is a pixel take on each vehicle, heights roughly to scale. Coastlines are simplified. Sources: <a href="https://spacelaunchlive.com/">spacelaunchlive.com</a> · <a href="https://spacenexus.us/launches/worldwide/2026-12">spacenexus.us</a></p>
+  <p>Live schedule from <a href="https://thespacedevs.com/llapi">Launch Library 2</a> by The Space Devs, refreshed every 15 minutes. If it can't be reached, a built-in snapshot from Nov 29, 2026 (Space Launch Live and SpaceNexus) is shown instead. Launch dates slip all the time, so check the provider before you plan around one. "NET" means no earlier than.</p>
+  <p>Rocket art is a pixel take on each vehicle, heights roughly to scale; rockets without their own art get a generic sprite. Coastlines are simplified. Snapshot sources: <a href="https://spacelaunchlive.com/">spacelaunchlive.com</a> · <a href="https://spacenexus.us/launches/worldwide/2026-12">spacenexus.us</a></p>
 </footer>
 
 <script src="script.js"></script>
