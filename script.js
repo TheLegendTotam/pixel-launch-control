@@ -306,7 +306,7 @@ function renderList(){
  renderMarks();$('#clr').hidden=!site;$('#lt').textContent=site?`Launching from ${SITES[site].n}`:'All upcoming launches';
  const now=Date.now();
  $('#list').innerHTML=order.filter(l=>!site||l.s==site).map(l=>{const c=cd(l,now),S=SITES[l.s];
-  return `<li><a class="bev" href="#launch-${l.id}"><span class="cd ${c.c}" data-cd="${l.id}">${c.txt}</span><span><b>${esc(l.m)}</b> · ${esc(R[l.r].n)}<small>${esc(l.p)} · ${esc(S.n)}${l.t?' · '+esc(fLoc(l.t)):''}</small></span><span class="pill ${l.st}">${l.st}</span></a></li>`}).join('');
+  return `<li><a class="bev" href="#launch-${l.id}"><span class="cd ${c.c}" data-cd="${l.id}">${c.txt}</span><span><b>${esc(l.m)}</b> · ${esc(R[l.r].n)}<small>${esc(l.p)} · ${esc(S.n)}${l.t?' · '+esc(fLoc(l.t)):''}</small></span><span class="pill ${l.st}" title="${esc(STATUS_TXT[l.st]||l.st)}">${l.st}</span></a></li>`}).join('');
 }
 
 /* ---------- lineup ---------- */
