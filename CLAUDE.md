@@ -55,7 +55,7 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
 | live data | `API`, cache constants, `clean()` / `norm()` / `num()` sanitisers, `compact()`, alias tables, `rocketKey()`, `siteKey()`, `netLabel()`, `mapLaunches()` |
 | pixel helpers, 16-bit sprites, scenes | `build()` makes a sprite from a spec; `sprite(k)` caches them lazily; `mkScene()` runs the row and pad animations |
 | time | `cd()` (countdown text), `fLoc`, `fUtc` |
-| 16-bit map | Coastline bands rendered once to `#map` |
+| 16-bit map | Coastline bands rendered once to `#map`; land is coloured by climate (`BIO` palettes, `biome(x,y)`). Then `drawNight()` paints the day/night layer on `#night`, which is redrawn every minute |
 | map/list, lineup, detail | `renderMarks()`, `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
 | router + ticker | `route()` (hash routes `#map`, `#lineup`, `#launch-<id>`), `tick()` every 250 ms |
 | data feed | `showFeed()`, `renderAll()`, `useData()`, `useFallback()`, `fetchLL2()`, `schedule()`, `readCache()`, `load()`, then start-up |
@@ -76,6 +76,20 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
    - Unknown sites get a new map pin (`p<name>` keys) from the pad's coordinates, or no pin if the coordinates are invalid.
    - Launch times precise to the second, minute or hour get a countdown; coarser ones show a label such as `NET DEC 2026`, `NET Q1 2027` or `NET 2027`.
    - API statuses map to the fixed set `GO TBC TBD HOLD FLY DONE FAIL`; anything else becomes TBD.
+
+## World map
+
+- **Geometry:** the map is a 360×145 canvas, 1 px = 1°: x → longitude `x - 179.5`, y → latitude `85 - y` (85°N to 60°S).
+- **Climate biomes:** every land pixel gets a 5-tone palette from `BIO`, chosen by `biome(x,y)` from rough latitude/longitude boxes.
+  - Biomes: `ice`, `tun` tundra, `tai` taiga, `jun` rainforest, `sav` savanna, `des` desert, `out` outback, `mtn` mountains, and `temp` (the original olive).
+  - Borders are wobbled with `vn()` noise and dithered with `hash()`.
+  - Snow is a cool off-white so the white pin icons stay visible.
+  - Regions are deliberately broad, cartridge-style approximations.
+- **Day/night:** a transparent `#night` canvas sits over `#map` and under the pins (`#marks`), with `pointer-events:none`.
+  - `sun()` gives the sub-solar point from standard low-precision formulas, accurate to about 1°.
+  - Night is a blue tint capped at `MAXA` (~42%) so the map stays readable; twilight is 4 Bayer-dithered steps over ~11° below the horizon.
+  - `LIGHTS` (city lights) are fixed habitable-land pixels, denser in the `DENSE` regions, shown only in full night.
+  - It redraws once a minute: no animation, no network.
 
 ## Security model (keep these properties)
 
@@ -169,6 +183,8 @@ Keep those properties if the server is ever changed, and keep it dependency-free
 - **CSP in a meta tag**, since GitHub Pages can't set response headers.
 - **`dev/` is git-ignored** so the local server is never committed or deployed. `.claude/` is ignored too.
 - **The `#launch-<id>` router** validates IDs with an own-property check (fixes `#launch-__proto__` crashing the page).
+- **Status pills use VT323 at 20px** (with hover tooltips), because 12px Pixelify made GO / TBD read as "80" / "T80".
+- **Climate-coloured map and a live day/night layer** (Nov 30, 2026), built on a feature branch and tested locally before merging. The night layer is a separate canvas, so the biome map is drawn only once.
 - **Repository history was rewritten and the remote recreated** (Nov 30, 2026) to remove personal details from commit metadata, before the repo went public.
 
 ## Status and possible next steps

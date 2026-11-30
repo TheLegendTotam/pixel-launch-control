@@ -262,6 +262,7 @@ const fLoc=t=>new Date(t).toLocaleString([],{weekday:'short',month:'short',day:'
 const fUtc=t=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
 
 /* ---------- 16-bit map ---------- */
+let drawNight=()=>{};
 const B=[[85,[[-90,-62],[-60,-20],[12,28],[45,62]]],[80,[[-120,-75],[-72,-18],[52,68],[92,108]]],[75,[[-125,-80],[-58,-20],[66,180]]],
 [70,[[-180,-168],[-166,-140],[-140,-62],[-55,-20],[12,180]]],[65,[[-166,-140],[-140,-95],[-78,-62],[-50,-42],[-24,-13],[5,18],[25,180]]],
 [60,[[-165,-95],[-80,-58],[-6,0],[8,18],[22,140],[155,165]]],[55,[[-128,-82],[-78,-55],[-10,-6],[-5,2],[4,140]]],[50,[[-125,-55],[-2,47],[54,135],[140,145]]],
@@ -282,15 +283,72 @@ const B=[[85,[[-90,-62],[-60,-20],[12,28],[45,62]]],[80,[[-120,-75],[-72,-18],[5
  const dist=new Uint8Array(MW*MH).fill(9);
  for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)if(!land[y*MW+x]){let d=9;for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++)if(L_(x+dx,y+dy)){const q=Math.max(Math.abs(dx),Math.abs(dy));if(q<d)d=q}dist[y*MW+x]=d}
  const mc=$('#map'),m=mc.getContext('2d'),im=m.createImageData(MW,MH),d=im.data;
- const OD={hi:rgb('#a3a862'),li:rgb('#848b4a'),md:rgb('#6b7236'),dk:rgb('#525828'),dp:rgb('#3a3f1b')};
+ /* Climate biomes: 5-tone palettes (lit edge, light, mid, dark, shadow edge), chosen per pixel by latitude/longitude.
+    Boxes are rough, cartridge-style regions (1 px = 1 degree); noise wobbles and dithers the borders. */
+ const P=(...h)=>{const[hi,li,md,dk,dp]=h.map(rgb);return{hi,li,md,dk,dp}};
+ const BIO={
+  temp:P('#a3a862','#848b4a','#6b7236','#525828','#3a3f1b'),  // temperate olive (the original land colours)
+  ice:P('#eef3f7','#d6dfe8','#bfcbd8','#a3b2c2','#8392a6'),   // snow and ice, cool off-white so pins stay visible
+  tun:P('#aeb08f','#929578','#7a7e63','#62664f','#4a4d3b'),   // tundra
+  tai:P('#6a9563','#527d4e','#41693f','#325532','#243f25'),   // boreal forest (taiga)
+  jun:P('#64b34c','#4a983c','#387e30','#2a6626','#1d4e1b'),   // tropical rainforest
+  sav:P('#b9b45c','#9d9847','#837f39','#6a672e','#514f23'),   // savanna and dry grassland
+  des:P('#d4ad6a','#bf9657','#a88148','#8d6b3b','#70542e'),   // sand desert, deeper tan
+  out:P('#d9965a','#c27f46','#a86b39','#8d582e','#6e4424'),   // Australian outback red-tan
+  mtn:P('#c4bcae','#a39a89','#857b6b','#695f52','#4f473c')    // high mountains (snow caps are added with noise)
+ };
+ const coast=new Uint8Array(MW*MH);   // land pixels within 2 px of the sea
+ for(let y=0;y<MH;y++)for(let x=0;x<MW;x++)if(land[y*MW+x]){for(let dy=-2;dy<=2&&!coast[y*MW+x];dy++)for(let dx=-2;dx<=2;dx++)if(y+dy>=0&&y+dy<MH&&!L_(x+dx,y+dy)){coast[y*MW+x]=1;break}}
+ const box=(o,a,o1,o2,a1,a2)=>o>=o1&&o<=o2&&a>=a1&&a<=a2,bio=new Array(MW*MH);
+ function biome(x,y){
+  const lon=x-179.5+(vn(x+77,y+31,9)-.5)*7+(hash(x,y)-.5)*1.6,lat=85-y+(vn(x,y,9)-.5)*7+(hash(y,x)-.5)*1.6,sn=vn(x+5,y+9,3);
+  if(lat>69||box(lon,lat,-75,-12,59,90))return 'ice';                                   // Arctic, Greenland
+  if(lat>61)return lon>25&&lon<180&&sn>.62?'ice':'tun';                                 // tundra, snowy in Siberia
+  if(box(lon,lat,78,102,28,38)||box(lon,lat,-120,-106,38,55)||box(lon,lat,-76,-66,-38,-3))return sn>.64?'ice':'mtn'; // Tibet, Rockies, Andes
+  if(box(lon,lat,-17,33,16,31)||box(lon,lat,34,58,13,31)||box(lon,lat,57,73,24,36)||box(lon,lat,76,90,36,42)||box(lon,lat,92,114,38,46)
+   ||box(lon,lat,-117,-103,24,37)||box(lon,lat,12,25,-28,-18)||box(lon,lat,-71,-68,-27,-17))return 'des';          // Sahara, Arabia, Iran/Thar, Taklamakan, Gobi, SW USA, Kalahari, Atacama
+  if(box(lon,lat,112,155,-40,-10)){                                                     // Australia: outback interior, greener coasts
+   if(lat>-18)return 'sav';
+   return coast[y*MW+x]?(lon>146?'temp':'sav'):'out';
+  }
+  if(lat>50||box(lon,lat,-170,-55,47,61)||box(lon,lat,40,180,47,61))return sn>.72&&lon>30?'ice':'tai';  // boreal belt, a little Russian snow
+  if(box(lon,lat,-80,-44,-16,7)||box(lon,lat,8,31,-6,5)||box(lon,lat,94,155,-10,20)||box(lon,lat,-92,-76,6,18))return 'jun'; // Amazon, Congo, SE Asia, Central America
+  if(box(lon,lat,-18,52,-35,17)||box(lon,lat,68,92,7,28)||box(lon,lat,-62,-38,-25,-14)||box(lon,lat,-110,-90,15,26)||box(lon,lat,-74,-62,-56,-38))return 'sav'; // Africa, India, Brazil cerrado, Mexico, Patagonia
+  return 'temp';
+ }
  const SEA=[rgb('#4f9cc2'),rgb('#3a80ab'),rgb('#2d6a96'),rgb('#235a86'),rgb('#1b4a76'),rgb('#163f68')];
  for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const i=y*MW+x;let c;
-  if(land[i]){const up=!L_(x,y-1)||!L_(x-1,y),dn=!L_(x,y+1)||!L_(x+1,y),n=vn(x,y,5)*.7+vn(x+9,y+3,2)*.3;
+  if(land[i]){const OD=BIO[bio[i]=biome(x,y)],up=!L_(x,y-1)||!L_(x-1,y),dn=!L_(x,y+1)||!L_(x+1,y),n=vn(x,y,5)*.7+vn(x+9,y+3,2)*.3;
    c=up?OD.hi:dn?OD.dp:n>.62?OD.li:n<.34?OD.dk:OD.md;if(!up&&!dn&&n>.74&&(x+y)%2)c=OD.hi}
   else{const q=dist[i];if(q==1)c=SEA[0];else if(q==2)c=SEA[1];else if(q<=4)c=SEA[(x+y)%2?2:3];else{const n=vn(x,y,11);c=n>.55?SEA[(x+y)%2?3:4]:SEA[(x^y)&1?4:5]}
    if(q>2&&((y==Math.round(85)&&x%2==0)||(x%30==0&&y%3==0)||(y%30==25&&x%3==0)))c=y==85?rgb('#5d93bf'):rgb('#2f6894')}
   d[i*4]=c[0];d[i*4+1]=c[1];d[i*4+2]=c[2];d[i*4+3]=255}
  m.putImageData(im,0,0);
+
+ /* Day / night: a separate transparent layer (#night) over the map, under the pins. The sun's position comes from
+    the standard low-precision solar formulas (about 1 degree accurate), redrawn once a minute. Night is a blue tint
+    capped at ~42% so the map stays readable; twilight is 4 dithered steps; city lights show only in full night. */
+ const DENSE=[[-10,40,36,60],[-95,-70,25,47],[68,90,8,30],[100,123,20,41],[128,142,31,42],[-50,-35,-25,-15],[-10,15,4,14],[-123,-117,32,49]]; // Europe, E USA, India, E China, Japan, SE Brazil, W Africa, US West Coast
+ const LIGHTS=[];
+ for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const i=y*MW+x,b=bio[i];if(!land[i]||b=='ice'||b=='tun'||b=='des'||b=='out'||b=='mtn')continue;
+  const lon=x-179.5,lat=85-y,dense=DENSE.some(([o1,o2,a1,a2])=>lon>=o1&&lon<=o2&&lat>=a1&&lat<=a2);
+  if(hash(x*3+1,y*7+2)>(dense?.9:.985))LIGHTS.push([x,y,hash(y,x*5)>.5])}
+ const RAD=Math.PI/180,nc=$('#night'),nx=nc.getContext('2d'),nim=nx.createImageData(MW,MH),nd=nim.data,dark=new Float32Array(MW*MH),MAXA=Math.round(.42*255);
+ const sun=ms=>{const n=ms/864e5-10957.5,g=(357.529+.98560028*n)*RAD,q=280.459+.98564736*n,   // n = days since J2000
+  L=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*RAD,e=(23.439-3.6e-7*n)*RAD,
+  ra=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L))/RAD,gmst=280.46061837+360.98564736629*n;
+  return{dec:Math.asin(Math.sin(e)*Math.sin(L)),lon:((ra-gmst)%360+540)%360-180}};          // sub-solar point
+ drawNight=(ms=Date.now())=>{
+  const s=sun(ms),sd=Math.sin(s.dec),cs=Math.cos(s.dec);
+  for(let y=0;y<MH;y++){const la=(85-y)*RAD,sl=Math.sin(la),cl=Math.cos(la);
+   for(let x=0;x<MW;x++){const i=y*MW+x,h=Math.asin(sl*sd+cl*cs*Math.cos((x-179.5-s.lon)*RAD))/RAD;   // sun elevation, degrees
+    const lv=Math.max(0,Math.min(1,(-.8-h)/11))*3,b=Math.floor(lv),st=Math.min(3,b+(lv-b>(BAY[y&3][x&3]+.5)/16?1:0))/3;
+    dark[i]=st;nd[i*4]=8;nd[i*4+1]=12;nd[i*4+2]=40;nd[i*4+3]=Math.round(st*MAXA)}}
+  for(const[x,y,warm]of LIGHTS){const i=(y*MW+x)*4,k=dark[y*MW+x];if(k<.99)continue;
+   nd[i]=255;nd[i+1]=warm?214:240;nd[i+2]=warm?110:190;nd[i+3]=warm?230:190}
+  nx.putImageData(nim,0,0);
+ };
+ drawNight();
 }
 let site=null;
 const nextL=()=>order.find(l=>l.t&&l.t>Date.now()-6e5);
@@ -447,7 +505,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now(
 
 /* First paint: saved data if there is any, otherwise the built-in snapshot; then go live. */
 useSaved(readCache());
-renderAll();setInterval(tick,250);
+renderAll();setInterval(tick,250);setInterval(()=>drawNight(),6e4);
 addEventListener('hashchange',route);
 load();
 }
