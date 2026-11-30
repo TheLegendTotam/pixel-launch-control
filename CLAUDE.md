@@ -1,0 +1,143 @@
+# Pixel Launch Control
+
+A 16-bit, pixel-art "mission control" page with countdowns to upcoming rocket launches worldwide.
+
+- **Live site:** https://thelegendtotam.github.io/pixel-launch-control/
+- **Repository:** https://github.com/TheLegendTotam/pixel-launch-control (public)
+- **Hosting:** GitHub Pages, deployed from `main` / root. **Every push to `main` goes live within a minute or two.**
+
+## Workflow rules (non-negotiable)
+
+1. **Never push to `main` or deploy without the owner's explicit approval for that specific change.** An approval for one change does not carry over to the next.
+2. Make every change locally first. Run the local server (below) and let the owner test before anything is pushed.
+3. **Substantial changes go on a separate branch** (e.g. `feature/<topic>`). Ask before pushing a branch, and merge into `main` only with approval.
+4. Commit only when asked. Use clear messages: a summary line, then a short bullet list of what changed.
+5. **Commit identity:** `TheLegendTotam <124314096+TheLegendTotam@users.noreply.github.com>`, set in the repo's local git config with `user.useConfigOnly=true`. Never commit with a real name or personal email; the history was rewritten once to remove them.
+6. Before going public with anything new, check for secrets, personal info and local file paths. This file is committed to the public repo (though excluded from the website by `_config.yml`), so keep it free of them; private notes belong in the git-ignored `CLAUDE.local.md`.
+
+## Goals
+
+- A fun, fast, single-page view of upcoming launches: a world map of launch sites, a schedule list, a side-by-side "launch row" of rockets, and a per-launch pad scene with a simulated liftoff.
+- A consistent SNES-era look (see the design notes at the top of `styles.css`).
+- No build step, no dependencies, no backend, no accounts, no tracking, and no secrets anywhere.
+- Keep working when the live data source is down or rate-limited.
+
+## Technology stack
+
+- Plain HTML + CSS + vanilla JavaScript (ES2020+). No frameworks, no npm, no bundler.
+- **Canvas 2D** draws everything pixel-art: sprites are built procedurally from small per-rocket specs, plus the dithered world map, pad scenes, flames and smoke.
+- **Web Audio**: optional beeps and rumble (off by default).
+- **Fonts:** self-hosted Pixelify Sans and VT323 (`fonts/`, Latin + Latin Extended, `.woff2`) under the SIL OFL 1.1. The license files must stay alongside the fonts.
+- **Data:** [Launch Library 2](https://thespacedevs.com/llapi) by The Space Devs, free unauthenticated tier (**15 requests/hour per IP**). Credit it in the footer.
+- **Local dev server:** `dev/serve.ps1` (PowerShell 5.1, no install needed). It is git-ignored and never deployed.
+
+## File layout
+
+```
+index.html        Markup for all views, CSP + referrer meta tags, footer credits
+styles.css        @font-face rules, design notes, CSS custom properties (--bg, --go, --fl, ...), layout
+script.js         All behaviour (one block-scoped classic script; see sections below)
+fonts/            4 woff2 files + OFL-PixelifySans.txt + OFL-VT323.txt
+.gitignore        Secrets, logs, OS/editor files, dev/, .claude/, CLAUDE.local.md, node_modules/
+_config.yml       GitHub Pages: excludes CLAUDE.md / CLAUDE.local.md from the published site
+CLAUDE.md         This file (in the repo, not on the website)
+CLAUDE.local.md   Optional private notes for Claude; git-ignored, never committed
+dev/serve.ps1     Local-only preview server (git-ignored)
+.claude/          Local Claude Code config, e.g. launch.json with server name "site" (git-ignored)
+```
+
+### `script.js` sections, in order
+
+| Section | What it holds |
+|---|---|
+| top | `$`, `$$`, `esc()` (HTML escaper), `KNOWN_SITES`, `R` (rocket sprite specs + facts), `FALLBACK` (built-in Nov 29, 2026 snapshot) |
+| schedule state | `SITES`, `L` (launches), `byId`, `order`, and `setData()`. These are replaced wholesale whenever new data arrives |
+| live data | `API`, cache constants, `clean()` / `norm()` / `num()` sanitisers, `compact()`, alias tables, `rocketKey()`, `siteKey()`, `netLabel()`, `mapLaunches()` |
+| pixel helpers, 16-bit sprites, scenes | `build()` makes a sprite from a spec; `sprite(k)` caches them lazily; `mkScene()` runs the row and pad animations |
+| time | `cd()` (countdown text), `fLoc`, `fUtc` |
+| 16-bit map | Coastline bands rendered once to `#map` |
+| map/list, lineup, detail | `renderMarks()`, `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
+| router + ticker | `route()` (hash routes `#map`, `#lineup`, `#launch-<id>`), `tick()` every 250 ms |
+| data feed | `showFeed()`, `renderAll()`, `useData()`, `useFallback()`, `fetchLL2()`, `schedule()`, `readCache()`, `load()`, then start-up |
+
+## How live data works
+
+1. **First paint:** if any saved data is in `localStorage` (`plc-ll2-v1`), it is shown; otherwise the built-in `FALLBACK` snapshot.
+2. `load()` then fetches `launches/upcoming/?limit=25&mode=normal`, unless the saved data is under **15 minutes** old or a back-off is active.
+3. **Back-off:**
+   - On a **429**, wait at least 15 minutes, or longer if the API says so (`detail: "... N seconds"`), capped at 1 day.
+   - On any other failure (HTTP error, timeout, non-JSON or empty reply), wait **5 minutes**.
+   - Meanwhile keep showing the saved data, or the fallback if there is none.
+4. **Refresh:** every 15 minutes while the page is open, and again on tab focus if a refresh is due. Timer delays are clamped to 30 s–1 h, because browsers fire timers over ~24.8 days immediately.
+5. **Status line** (`#feed`): green "Live data", gold "Saved live data", or grey "Offline schedule", plus the last-updated time and any back-off note.
+6. **Mapping to the art:**
+   - Known rockets and sites are matched through `ROCKET_ALIAS` / `SITE_ALIAS`.
+   - Unknown rockets get a generic sprite (`x<name>` keys), with heights from `HEIGHTS`, defaulting to 40 m and capped at 75 m for drawing.
+   - Unknown sites get a new map pin (`p<name>` keys) from the pad's coordinates, or no pin if the coordinates are invalid.
+   - Launch times precise to the second, minute or hour get a countdown; coarser ones show a label such as `NET DEC 2026`, `NET Q1 2027` or `NET 2027`.
+   - API statuses map to the fixed set `GO TBC TBD HOLD FLY DONE FAIL`; anything else becomes TBD.
+
+## Security model (keep these properties)
+
+- **All API and cached data is untrusted.** Cached data goes through exactly the same validation as live data, because `localStorage` is shared by every Pages site under `thelegendtotam.github.io`.
+  - Text goes through `clean()`: control, zero-width and bidi characters stripped, whitespace collapsed, length capped.
+  - IDs and keys are reduced to `[a-z0-9-]`; numbers must be finite and in range.
+  - Statuses are looked up with an own-property check (`hasOwnProperty`), so values like `constructor` or `__proto__` fall through to TBD.
+  - **Never** use URLs or images from the API.
+- **HTML output:** anything that isn't a constant must go through `esc()` inside `innerHTML` templates, or be set with `textContent`. Only sanitised IDs and keys, whitelisted statuses and numbers may be interpolated raw.
+- **Routing:** check `Object.prototype.hasOwnProperty.call(byId, id)` before opening a launch, never a plain `byId[id]` truthiness check.
+- **CSP** (meta tag in `index.html`): `default-src 'none'`, scripts, styles and fonts from `'self'`, `connect-src https://ll.thespacedevs.com` only. `style-src` allows `'unsafe-inline'` because markers and cards use inline `style` attributes. **Adding any new external host means updating the CSP.** No inline `<script>`, no `eval`.
+- **Fetch:** `credentials:'omit'`, `referrerPolicy:'no-referrer'`, 12 s timeout, `Accept: application/json` only (no custom headers, so no CORS preflight).
+- **No credentials anywhere.** If a paid API key is ever needed, it cannot go in client-side code on GitHub Pages; that would need a server or proxy (discuss first). Local-only secrets go in `.env`, which is git-ignored.
+
+## Local development
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File dev\serve.ps1
+```
+
+Run it from the project folder, then open http://localhost:8765/ and press Ctrl+C to stop. In Claude Code, `preview_start` with the name `site` runs the same thing.
+
+The server:
+- binds a TCP socket to **127.0.0.1 only** and needs no admin rights;
+- makes no firewall, URL-ACL or execution-policy changes (`Bypass` applies to that one process only);
+- answers only requests whose Host header is localhost, and only GET and HEAD;
+- serves only allowlisted file types inside the project. Never dot-files, `dev/`, symlinks or junctions, and it blocks traversal and Windows path tricks.
+
+Keep those properties if the server is ever changed.
+
+**Testing tips**
+- Clear site data (F12 → Application → Clear site data) to force a fresh fetch.
+- Each live fetch uses one of the 15 hourly requests, so avoid needless reloads with the cache cleared.
+- To test errors or rate limits, use a throwaway copy pointed at a mock API outside the repo. Don't add test hooks to production code.
+
+## Coding conventions
+
+- **Match the existing style:** compact one-liners, short names (`l` launch, `r` rocket, `s`/`S` site, `t` time in ms), arrow functions, template literals, everything inside the single top-level `{ ... }` block (no globals).
+- Keep `script.js` a **classic script** loaded at the end of `<body>`, not a module, so the site also works from `file://`.
+- Section headers look like `/* ---------- name ---------- */`. Add a comment only where the *why* isn't obvious (security choices, browser quirks).
+- **Source files must stay ASCII-safe in regexes and code.** A raw U+2028 in a regex literal once broke the whole script; write character ranges as numeric checks, as `BAD_CH` does, instead. Non-ASCII is fine inside ordinary string literals (`'Andøya'`, `'·'`).
+- CSS: use the custom properties in `:root` for colours; status pill classes are `.pill.GO/.TBC/.TBD/.HOLD/.FLY/.DONE/.FAIL`; respect `prefers-reduced-motion`.
+- **New rocket art:** add a spec to `R` (`n`, `hm` height in m, `cw` core width, `st` stages `[height px, colour]`, `fa` fairing, optional `bo` boosters / `legs` / `fins`, plus `fact`), then add its API names to `ROCKET_ALIAS`.
+- **New named site:** add it to `KNOWN_SITES` (`n`, `c`, `lat`, `lon`) and to `SITE_ALIAS`.
+- Use relative paths only (`styles.css`, `fonts/...`), so the site works under the `/pixel-launch-control/` sub-path.
+
+## Important decisions (and why)
+
+- **Split into separate HTML/CSS/JS** from the original single file, for maintainability. Code was moved as-is.
+- **Self-hosted fonts instead of Google Fonts**, so visitors' IPs aren't sent to Google and the site makes no third-party requests apart from the launch API.
+- **Launch Library 2 free tier, called directly from the browser.** It allows CORS (`*`) and needs no key, so no backend. `mode=normal` is used because `mode=list` lacks the pad, provider and rocket.
+- **15-minute client cache and back-off** keep each visitor under the 15 requests/hour limit (at most about 4 per hour).
+- **Built-in fallback snapshot** (Nov 29, 2026, from Space Launch Live and SpaceNexus) so the page is never empty. Its sources stay credited in the footer.
+- **CSP in a meta tag**, since GitHub Pages can't set response headers.
+- **`dev/` is git-ignored** so the local server is never committed or deployed. `.claude/` is ignored too.
+- **The `#launch-<id>` router** validates IDs with an own-property check (fixes `#launch-__proto__` crashing the page).
+- **Repository history was rewritten and the remote recreated** (Nov 30, 2026) to remove personal details from commit metadata, before the repo went public.
+
+## Status and possible next steps
+
+- **Status:** live and public since Nov 30, 2026, with all security and privacy audits passed and no known bugs.
+- **Ideas (not started; each needs approval):**
+  - hand-drawn sprites for more rockets that currently get the generic one
+  - named pins for more launch sites (Baikonur, Starbase, Tanegashima, etc.)
+  - an optional link to each launch's official page (would need the CSP and URL-safety rules above)

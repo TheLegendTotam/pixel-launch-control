@@ -27,6 +27,7 @@ $RECYCLE.BIN/
 .vscode/
 .idea/
 .claude/
+CLAUDE.local.md
 
 # Local development tools (never committed, so never deployed to GitHub Pages)
 dev/
