@@ -53,11 +53,13 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
 | top | `$`, `$$`, `esc()` (HTML escaper), `KNOWN_SITES`, `R` (rocket sprite specs + facts), `FALLBACK` (built-in Nov 29, 2026 snapshot) |
 | schedule state | `SITES`, `L` (launches), `byId`, `order`, and `setData()`. These are replaced wholesale whenever new data arrives |
 | live data | `API`, cache constants, `clean()` / `norm()` / `num()` sanitisers, `compact()`, alias tables, `rocketKey()`, `siteKey()`, `netLabel()`, `mapLaunches()` |
+| pixel flags | `FLAGS` (16x11 pixel flags keyed by ISO alpha-2 code), `ccKey()` (whitelists API country codes, maps `GF` to `FR`), `flagURL()` (draws once, caches a `data:` URL), `flag()` (`<img>` markup) |
 | pixel helpers, 16-bit sprites, scenes | `build()` makes a sprite from a spec; `sprite(k)` caches them lazily; `mkScene()` runs the row and pad animations |
 | time | `cd()` (countdown text), `fLoc`, `fUtc` |
 | 16-bit map | Coastline bands rendered once to `#map`; land is coloured by climate (`BIO` palettes, `biome(x,y)`). Then `drawNight()` paints the day/night layer on `#night`, which is redrawn every minute |
-| map/list, lineup, detail | `renderMarks()`, `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
+| map/list, lineup, detail | `renderMarks()`, `spreadMarks()` (nudges overlapping pins apart in screen pixels), `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
 | router + ticker | `route()` (hash routes `#map`, `#lineup`, `#launch-<id>`), `tick()` every 250 ms |
+| flying saucer | `ufo()`, called from `load()` after a successful live fetch |
 | data feed | `showFeed()`, `renderAll()`, `useData()`, `useFallback()`, `fetchLL2()`, `schedule()`, `readCache()`, `load()`, then start-up |
 
 ## How live data works
@@ -170,7 +172,7 @@ Keep those properties if the server is ever changed, and keep it dependency-free
 - **Source files must stay ASCII-safe in regexes and code.** A raw U+2028 in a regex literal once broke the whole script; write character ranges as numeric checks, as `BAD_CH` does, instead. Non-ASCII is fine inside ordinary string literals (`'Andøya'`, `'·'`).
 - CSS: use the custom properties in `:root` for colours; status pill classes are `.pill.GO/.TBC/.TBD/.HOLD/.FLY/.DONE/.FAIL`; respect `prefers-reduced-motion`.
 - **New rocket art:** add a spec to `R` (`n`, `hm` height in m, `cw` core width, `st` stages `[height px, colour]`, `fa` fairing, optional `bo` boosters / `legs` / `fins`, plus `fact`), then add its API names to `ROCKET_ALIAS`.
-- **New named site:** add it to `KNOWN_SITES` (`n`, `c`, `lat`, `lon`) and to `SITE_ALIAS`.
+- **New named site:** add it to `KNOWN_SITES` (`n`, `c`, `cc` country code, `lat`, `lon`) and to `SITE_ALIAS`.
 - Use relative paths only (`styles.css`, `fonts/...`), so the site works under the `/pixel-launch-control/` sub-path.
 
 ## Important decisions (and why)
@@ -185,6 +187,8 @@ Keep those properties if the server is ever changed, and keep it dependency-free
 - **The `#launch-<id>` router** validates IDs with an own-property check (fixes `#launch-__proto__` crashing the page).
 - **Status pills use VT323 at 20px** (with hover tooltips), because 12px Pixelify made GO / TBD read as "80" / "T80".
 - **Climate-coloured map and a live day/night layer** (Nov 30, 2026), built on a feature branch and tested locally before merging. The night layer is a separate canvas, so the biome map is drawn only once.
+- **Country flags are drawn as pixel art** (Dec 1, 2026), not emoji, because Windows shows flag emoji as letters. They are generated in the page as `data:` images, so no new hosts and no CSP change. API country codes only pass if `FLAGS` has an own-property entry; countries without one show no flag.
+- **Flying saucer** (`ufo()`, Dec 1, 2026): a plain grey disc that crosses the screen only after a successful live fetch (first load, then every 15 minutes). It is skipped when the tab is hidden or the visitor prefers reduced motion, and warbles only if sound is on. Missed saucers are not replayed, by choice.
 - **Repository history was rewritten and the remote recreated** (Nov 30, 2026) to remove personal details from commit metadata, before the repo went public.
 
 ## Status and possible next steps

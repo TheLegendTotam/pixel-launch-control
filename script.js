@@ -4,17 +4,17 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const U=(m,d,h,mi)=>Date.UTC(2026,m-1,d,h,mi);
 
 const KNOWN_SITES={
- vsfb:{n:'Vandenberg SFB',c:'California, USA',lat:34.7,lon:-120.6},
- cape:{n:'Cape Canaveral / KSC',c:'Florida, USA',lat:28.5,lon:-80.6},
- wal:{n:'Wallops Flight Facility',c:'Virginia, USA',lat:37.9,lon:-75.5},
- kou:{n:'Guiana Space Centre',c:'Kourou, French Guiana',lat:5.2,lon:-52.8},
- and:{n:'Andøya Spaceport',c:'Norway',lat:69.3,lon:16},
- hai:{n:'Haiyang Oriental Spaceport',c:'Shandong, China',lat:36.7,lon:121.2},
- jiu:{n:'Jiuquan',c:'Gansu / Inner Mongolia, China',lat:40.96,lon:100.3},
- wen:{n:'Wenchang',c:'Hainan, China',lat:19.6,lon:110.95},
- shar:{n:'Satish Dhawan Space Centre',c:'Sriharikota, India',lat:13.7,lon:80.2},
- mah:{n:'Rocket Lab LC-1',c:'Mahia, New Zealand',lat:-39.26,lon:177.86},
- etl:{n:'Etlaq Spaceport',c:'Duqm, Oman',lat:19.6,lon:57.7}
+ vsfb:{n:'Vandenberg SFB',c:'California, USA',cc:'US',lat:34.7,lon:-120.6},
+ cape:{n:'Cape Canaveral / KSC',c:'Florida, USA',cc:'US',lat:28.5,lon:-80.6},
+ wal:{n:'Wallops Flight Facility',c:'Virginia, USA',cc:'US',lat:37.9,lon:-75.5},
+ kou:{n:'Guiana Space Centre',c:'Kourou, French Guiana',cc:'FR',lat:5.2,lon:-52.8},
+ and:{n:'Andøya Spaceport',c:'Norway',cc:'NO',lat:69.3,lon:16},
+ hai:{n:'Haiyang Oriental Spaceport',c:'Shandong, China',cc:'CN',lat:36.7,lon:121.2},
+ jiu:{n:'Jiuquan',c:'Gansu / Inner Mongolia, China',cc:'CN',lat:40.96,lon:100.3},
+ wen:{n:'Wenchang',c:'Hainan, China',cc:'CN',lat:19.6,lon:110.95},
+ shar:{n:'Satish Dhawan Space Centre',c:'Sriharikota, India',cc:'IN',lat:13.7,lon:80.2},
+ mah:{n:'Rocket Lab LC-1',c:'Mahia, New Zealand',cc:'NZ',lat:-39.26,lon:177.86},
+ etl:{n:'Etlaq Spaceport',c:'Duqm, Oman',cc:'OM',lat:19.6,lon:57.7}
 };
 const W1='#ececec',BK='#1d1d22';
 const R={
@@ -78,7 +78,7 @@ const store={
 const compact=x=>({id:x.id,slug:x.slug,name:x.name,net:x.net,np:x.net_precision&&x.net_precision.name,st:x.status&&x.status.abbrev,
  lsp:x.launch_service_provider&&x.launch_service_provider.name,rn:x.rocket&&x.rocket.configuration&&x.rocket.configuration.name,
  rf:x.rocket&&x.rocket.configuration&&x.rocket.configuration.full_name,mn:x.mission&&x.mission.name,
- loc:x.pad&&x.pad.location&&x.pad.location.name,cty:x.pad&&x.pad.country&&x.pad.country.name,
+ loc:x.pad&&x.pad.location&&x.pad.location.name,cty:x.pad&&x.pad.country&&x.pad.country.name,cc:x.pad&&x.pad.country&&x.pad.country.alpha_2_code,
  lat:x.pad&&x.pad.latitude,lon:x.pad&&x.pad.longitude});
 
 const SITE_ALIAS={vsfb:['Vandenberg'],cape:['Cape Canaveral','Kennedy Space Center'],wal:['Wallops'],kou:['Guiana','Kourou'],and:['Andøya','Andoya'],
@@ -114,7 +114,7 @@ function siteKey(c,sites){
  const id='p'+(loc.slice(0,24)||'unknown');
  if(!sites[id]){
   const parts=clean(c.loc,80).split(',').map(s=>s.trim()).filter(Boolean),lat=num(c.lat,-90,90),lon=num(c.lon,-180,180);
-  sites[id]={n:parts[0]||'Unknown site',c:parts.slice(1).join(', ')||clean(c.cty,40)||'—',lat,lon,nomap:lat==null||lon==null};
+  sites[id]={n:parts[0]||'Unknown site',c:parts.slice(1).join(', ')||clean(c.cty,40)||'—',cc:ccKey(c.cc),lat,lon,nomap:lat==null||lon==null};
  }
  return id;
 }
@@ -144,6 +144,51 @@ function mapLaunches(raw){
  for(const k of Object.keys(sites))if(!out.some(l=>l.s==k)&&!KNOWN_SITES[k])delete sites[k];
  return{list:out,sites};
 }
+
+/* ---------- pixel flags: 16x11, drawn once per country, then reused as data: URLs (allowed by the CSP) ---------- */
+const FW=16,FH=11,WH='#f4f4f4';
+const tri=(f,a,b,c)=>{f(0,0,FW,4,a);f(0,4,FW,3,b);f(0,7,FW,4,c)};            // three horizontal bands
+const vtri=(f,a,b,c)=>{f(0,0,5,FH,a);f(5,0,6,FH,b);f(11,0,5,FH,c)};          // three vertical bands
+const disc=(f,c)=>{f(6,3,4,5,c);f(5,4,6,3,c)};                              // centred round emblem
+const star=(f,x,y,c,o)=>{f(x-1,y,3,1,o);f(x,y-1,1,3,o);f(x,y,1,1,c)};
+const ujack=f=>{f(0,0,7,5,'#012169');f(2,0,3,5,WH);f(0,1,7,3,WH);f(3,0,1,5,'#c8102e');f(0,2,7,1,'#c8102e')};
+const FLAGS={
+ US:{n:'USA',d:f=>{for(let y=0;y<FH;y++)f(0,y,FW,1,y%2?WH:'#c8102e');f(0,0,7,6,'#3c3b6e');for(let y=1;y<5;y++)for(let x=1;x<6;x++)if((x+y)%2==0)f(x,y,1,1,WH)}},
+ CN:{n:'China',d:f=>{const y='#ffde00';f(0,0,FW,FH,'#de2910');f(3,1,1,1,y);f(1,2,5,1,y);f(2,3,3,1,y);f(2,4,1,1,y);f(4,4,1,1,y);[[7,1],[8,2],[8,4],[7,5]].forEach(([a,b])=>f(a,b,1,1,y))}},
+ IN:{n:'India',d:f=>{tri(f,'#ff9933',WH,'#138808');f(6,4,4,3,'#000080');f(7,5,2,1,WH)}},
+ NZ:{n:'New Zealand',d:f=>{f(0,0,FW,FH,'#012169');ujack(f);[[12,2],[10,5],[14,5],[12,8]].forEach(([a,b])=>star(f,a,b,'#c8102e',WH))}},
+ AU:{n:'Australia',d:f=>{f(0,0,FW,FH,'#012169');ujack(f);star(f,4,8,WH,WH);[[12,2],[10,5],[14,5],[12,9]].forEach(([a,b])=>star(f,a,b,WH,WH))}},
+ GB:{n:'UK',d:f=>{f(0,0,FW,FH,'#012169');for(let x=0;x<FW;x++){const y=Math.round(x*(FH-1)/(FW-1));f(x,y,1,1,WH);f(x,FH-1-y,1,1,WH)}
+  f(6,0,4,FH,WH);f(0,4,FW,3,WH);f(7,0,2,FH,'#c8102e');f(0,5,FW,1,'#c8102e')}},
+ FR:{n:'France',d:f=>vtri(f,'#0055a4',WH,'#ef4135')},
+ IT:{n:'Italy',d:f=>vtri(f,'#009246',WH,'#ce2b37')},
+ DE:{n:'Germany',d:f=>tri(f,'#1d1d22','#dd0000','#ffce00')},
+ ES:{n:'Spain',d:f=>{f(0,0,FW,FH,'#c60b1e');f(0,3,FW,5,'#ffc400')}},
+ NO:{n:'Norway',d:f=>{f(0,0,FW,FH,'#ba0c2f');f(4,0,4,FH,WH);f(0,3,FW,4,WH);f(5,0,2,FH,'#00205b');f(0,4,FW,2,'#00205b')}},
+ SE:{n:'Sweden',d:f=>{f(0,0,FW,FH,'#006aa7');f(4,0,3,FH,'#fecc02');f(0,4,FW,3,'#fecc02')}},
+ RU:{n:'Russia',d:f=>tri(f,WH,'#0039a6','#d52b1e')},
+ KZ:{n:'Kazakhstan',d:f=>{const y='#fec50c';f(0,0,FW,FH,'#00afca');f(8,3,2,4,y);f(7,4,4,2,y);f(8,1,2,1,y);f(5,4,1,2,y);f(12,4,1,2,y);f(6,2,1,1,y);f(11,2,1,1,y);f(7,8,4,1,y);for(let r=0;r<FH;r+=2)f(1,r,1,1,y)}},
+ JP:{n:'Japan',d:f=>{f(0,0,FW,FH,WH);disc(f,'#bc002d')}},
+ KR:{n:'South Korea',d:f=>{f(0,0,FW,FH,WH);f(6,3,4,2,'#cd2e3a');f(5,4,6,1,'#cd2e3a');f(5,5,6,2,'#0047a0');f(6,7,4,1,'#0047a0');[[1,1],[13,1],[1,7],[13,7]].forEach(([a,b])=>{f(a,b,2,1,'#1d1d22');f(a,b+2,2,1,'#1d1d22')})}},
+ KP:{n:'North Korea',d:f=>{f(0,0,FW,FH,'#024fa2');f(0,2,FW,7,WH);f(0,3,FW,5,'#ed1c27');f(3,4,3,3,WH);f(4,5,1,1,'#ed1c27')}},
+ IR:{n:'Iran',d:f=>{tri(f,'#239f40',WH,'#da0000');f(7,5,2,1,'#da0000')}},
+ IL:{n:'Israel',d:f=>{const b='#0038b8';f(0,0,FW,FH,WH);f(0,1,FW,2,b);f(0,8,FW,2,b);f(7,4,2,1,b);f(6,5,1,1,b);f(9,5,1,1,b);f(7,6,2,1,b)}},
+ BR:{n:'Brazil',d:f=>{f(0,0,FW,FH,'#009c3b');for(let y=1;y<10;y++){const h=Math.round(7-Math.abs(y-5)*1.4);f(8-h,y,h*2,1,'#ffdf00')}disc(f,'#002776')}},
+ OM:{n:'Oman',d:f=>{tri(f,WH,'#db161b','#008000');f(0,0,5,FH,'#db161b');f(1,1,2,1,WH)}},
+ UA:{n:'Ukraine',d:f=>{f(0,0,FW,6,'#0057b7');f(0,6,FW,5,'#ffd700')}}
+};
+const hasFlag=cc=>typeof cc=='string'&&Object.prototype.hasOwnProperty.call(FLAGS,cc);
+/* API country codes are untrusted: only codes we have a flag for survive. French Guiana flies the French flag. */
+const ccKey=v=>{v=typeof v=='string'?v.trim().toUpperCase():'';if(v=='GF')v='FR';return hasFlag(v)?v:''};
+const FLG={};
+function flagURL(cc){
+ if(FLG[cc])return FLG[cc];
+ const c=document.createElement('canvas');c.width=FW;c.height=FH;const x=c.getContext('2d'),f=(a,b,w,h,col)=>{x.fillStyle=col;x.fillRect(a,b,w,h)};
+ FLAGS[cc].d(f);
+ x.fillStyle='rgba(255,255,255,.14)';x.fillRect(2,0,3,FH);x.fillStyle='rgba(0,0,0,.16)';x.fillRect(10,0,3,FH);   // cloth ripple
+ return FLG[cc]=c.toDataURL();
+}
+const flag=(cc,cls='')=>hasFlag(cc)?`<img class="flag${cls?' '+cls:''}" src="${flagURL(cc)}" width="${FW}" height="${FH}" alt="${esc(FLAGS[cc].n)}" title="${esc(FLAGS[cc].n)}">`:'';
 
 /* ---------- pixel helpers ---------- */
 const rgb=h=>{const n=parseInt(h.slice(1),16);return[n>>16,n>>8&255,n&255]};
@@ -357,21 +402,31 @@ function renderMarks(){const nx=nextL();
  if(site&&!SITES[site])site=null;
  $('#marks').innerHTML=Object.entries(SITES).map(([k,s])=>{const n=L.filter(l=>l.s==k).length;if(!n||s.nomap)return '';
  const lat=Math.max(-58,Math.min(83,s.lat));
- return `<button class="mk" data-s="${k}" aria-pressed="${k==site}" style="left:${(s.lon+180)/360*100}%;top:${(85-lat)/145*100}%" aria-label="${esc(s.n)}, ${n} launches">${nx&&nx.s==k?'<i class="ping"></i>':''}${icon}<b>${n}</b><span class="bev">${esc(s.n)}</span></button>`}).join('')}
+ return `<button class="mk" data-s="${k}" aria-pressed="${k==site}" style="left:${(s.lon+180)/360*100}%;top:${(85-lat)/145*100}%" aria-label="${esc(s.n)}, ${n} launches">${nx&&nx.s==k?'<i class="ping"></i>':''}${icon}${flag(s.cc,'pin')}<b>${n}</b><span class="bev">${esc(s.n)}</span></button>`}).join('');spreadMarks()}
+/* Nearby pads (e.g. Andøya and Esrange) would draw their pins on top of each other, so overlapping
+   pins are nudged sideways in screen pixels, keeping each cluster centred on its real position. */
+function spreadMarks(){
+ if(!$('#marks').clientWidth)return;   // map hidden: sizes are 0, try again when it is shown
+ const P=$$('#marks .mk').map(b=>(b.style.marginLeft='',{b})).map(o=>({...o,x:o.b.offsetLeft,y:o.b.offsetTop,w:o.b.offsetWidth+8,h:o.b.offsetHeight})).sort((a,b)=>a.x-b.x);
+ P.forEach((p,i)=>{p.nx=p.x;p.g=i;for(const q of P.slice(0,i))if(Math.abs(q.y-p.y)<p.h&&p.nx<q.nx+q.w){p.nx=q.nx+q.w;p.g=q.g}});
+ for(const g of new Set(P.map(p=>p.g))){const G=P.filter(p=>p.g==g),off=G.reduce((a,p)=>a+p.x-p.nx,0)/G.length;
+  if(G.length>1)for(const p of G)p.b.style.marginLeft=Math.round(p.nx+off-p.x)+'px'}
+}
+let spreadT=0;addEventListener('resize',()=>{cancelAnimationFrame(spreadT);spreadT=requestAnimationFrame(spreadMarks)});
 $('#marks').addEventListener('click',e=>{const b=e.target.closest('.mk');if(!b)return;site=site==b.dataset.s?null:b.dataset.s;renderList()});
 $('#clr').addEventListener('click',()=>{site=null;renderList()});
 function renderList(){
  renderMarks();$('#clr').hidden=!site;$('#lt').textContent=site?`Launching from ${SITES[site].n}`:'All upcoming launches';
  const now=Date.now();
  $('#list').innerHTML=order.filter(l=>!site||l.s==site).map(l=>{const c=cd(l,now),S=SITES[l.s];
-  return `<li><a class="bev" href="#launch-${l.id}"><span class="cd ${c.c}" data-cd="${l.id}">${c.txt}</span><span><b>${esc(l.m)}</b> · ${esc(R[l.r].n)}<small>${esc(l.p)} · ${esc(S.n)}${l.t?' · '+esc(fLoc(l.t)):''}</small></span><span class="pill ${l.st}" title="${esc(STATUS_TXT[l.st]||l.st)}">${l.st}</span></a></li>`}).join('');
+  return `<li><a class="bev" href="#launch-${l.id}"><span class="cd ${c.c}" data-cd="${l.id}">${c.txt}</span><span><b>${esc(l.m)}</b> · ${esc(R[l.r].n)}<small>${esc(l.p)} · ${flag(S.cc)}${esc(S.n)}${l.t?' · '+esc(fLoc(l.t)):''}</small></span><span class="pill ${l.st}" title="${esc(STATUS_TXT[l.st]||l.st)}">${l.st}</span></a></li>`}).join('');
 }
 
 /* ---------- lineup ---------- */
 let rowS={};
 function renderRow(){
  for(const s of Object.values(rowS))active.delete(s);rowS={};
- $('#row').innerHTML=order.map(l=>{const w=sprite(l.r).W+16;return `<a class="card" href="#launch-${l.id}"><canvas width="${w}" height="150" style="--w:${w}" data-row="${l.id}" aria-hidden="true"></canvas><span class="gr"><span class="rn">${esc(R[l.r].n)}</span><span class="ms">${esc(l.m)}</span><span class="cd" data-cd="${l.id}"></span></span></a>`}).join('');
+ $('#row').innerHTML=order.map(l=>{const w=sprite(l.r).W+16,S=SITES[l.s];return `<a class="card" href="#launch-${l.id}"><canvas width="${w}" height="150" style="--w:${w}" data-row="${l.id}" aria-hidden="true"></canvas><span class="gr"><span class="rn">${esc(R[l.r].n)}</span><span class="ms">${esc(l.m)}</span><span class="cd" data-cd="${l.id}"></span>${hasFlag(S.cc)?`<span class="ctry">${flag(S.cc)}${esc(FLAGS[S.cc].n)}</span>`:''}</span></a>`}).join('');
  for(const cv of $$('[data-row]')){const l=byId[cv.dataset.row],s=mkScene(cv,l.r,'row');rowS[l.id]=s;if(l.t&&Date.now()>l.t){s.gone=true;s.ph='done';s.draw(0)}}
 }
 $('#all').addEventListener('click',()=>order.forEach((l,i)=>setTimeout(()=>rowS[l.id]&&rowS[l.id].launch(),i*160)));
@@ -402,8 +457,8 @@ $('#sim').addEventListener('click',()=>{
 function fillInfo(l){
  const r=R[l.r],S=SITES[l.s];
  $('#dp').textContent=l.p;$('#dm').textContent=`${r.n} · ${l.m}`;$('#df').textContent=r.fact;
- $('#dl').innerHTML=[['Launch site',`${S.n}, ${S.c}`],['Your time',l.t?fLoc(l.t):'NET '+l.net],['UTC',l.t?fUtc(l.t):'Time not set yet'],
-  ['Status',STATUS_TXT[l.st]||l.st],['Height','≈ '+r.hm+' m']].map(([a,b])=>`<dt>${a}</dt><dd>${esc(b)}</dd>`).join('');
+ $('#dl').innerHTML=[['Launch site',`${S.n}, ${S.c}`,flag(S.cc)],['Your time',l.t?fLoc(l.t):'NET '+l.net],['UTC',l.t?fUtc(l.t):'Time not set yet'],
+  ['Status',STATUS_TXT[l.st]||l.st],['Height','≈ '+r.hm+' m']].map(([a,b,pre=''])=>`<dt>${a}</dt><dd>${pre}${esc(b)}</dd>`).join('');
 }
 function openDetail(l){
  cur=l;clearT();if(dS){dS.keep=false;active.delete(dS)}
@@ -420,6 +475,7 @@ function route(){
  if(h=='lineup')v='lineup';else if(h.startsWith('launch-')&&Object.prototype.hasOwnProperty.call(byId,h.slice(7))){v='detail';openDetail(byId[h.slice(7)])}
  if(v!='detail'&&dS){dS.keep=false;active.delete(dS);clearT();cur=null}
  for(const s of $$('.view'))s.hidden=s.id!='v-'+v;
+ if(v=='map')spreadMarks();
  for(const a of $$('.tabs a'))a.setAttribute('aria-current',a.hash=='#'+v||(v=='detail'&&a.hash=='#map')?'page':'false');
 }
 let prev=Date.now();
@@ -433,6 +489,24 @@ function tick(){
  const nx=nextL()||order[0],c=cd(nx,now);
  $('#hero').href='#launch-'+nx.id;$('#hcd').textContent=c.txt;$('#hm').textContent=`${nx.m} · ${R[nx.r].n} · ${SITES[nx.s].n}`;
  if(cur)$('#dcd').textContent=cd(cur,now).txt;
+}
+
+/* ---------- flying saucer: drifts across the screen whenever fresh live data arrives ---------- */
+let ufoOn=false;
+function ufo(){
+ if(ufoOn||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;ufoOn=true;
+ const W=22,H=6,S=3,cv=document.createElement('canvas'),x=cv.getContext('2d'),f=(a,b,w,h,c)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
+ cv.width=W;cv.height=H;cv.className='ufo';cv.setAttribute('aria-hidden','true');document.body.append(cv);
+ f(7,0,8,1,'#d6d9e0');f(4,1,14,1,'#c4c8d2');f(1,2,20,1,'#e8e8e8');f(0,3,22,1,'#a9adb9');f(3,4,16,1,'#6f7484');f(7,5,8,1,'#45495a');   // plain metal disc
+ const ltr=Math.random()<.5,top=innerHeight*(.1+Math.random()*.35),span=innerWidth+W*S*2,dur=Math.max(6e3,span*9),t0=performance.now();
+ if(snd&&AC)try{const o=AC.createOscillator(),l=AC.createOscillator(),lg=AC.createGain(),g=AC.createGain(),t=AC.currentTime;   // wobbly sci-fi warble
+  o.type='sine';o.frequency.value=620;l.frequency.value=7;lg.gain.value=140;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.05,t+.3);g.gain.exponentialRampToValueAtTime(.0001,t+2.2);
+  l.connect(lg).connect(o.frequency);o.connect(g).connect(AC.destination);o.start(t);l.start(t);o.stop(t+2.3);l.stop(t+2.3)}catch(e){}
+ const step=now=>{const p=(now-t0)/dur;
+  if(p>=1){cv.remove();ufoOn=false;return}
+  const px=ltr?-W*S+p*span:innerWidth+W*S-p*span-W*S,py=top+Math.sin(p*Math.PI*6)*14;
+  cv.style.transform=`translate(${Math.round(px)}px,${Math.round(py)}px)`;requestAnimationFrame(step)};
+ requestAnimationFrame(step);
 }
 
 /* ---------- data feed: cache, rate limits, fallback ---------- */
@@ -494,7 +568,7 @@ async function load(){
    return schedule(c.until);
   }
   const res=await fetchLL2(),t=Date.now();
-  if(res.data&&useData(res.data,'live',t)){store.set({at:t,data:res.data});renderAll();return schedule(t+TTL)}
+  if(res.data&&useData(res.data,'live',t)){store.set({at:t,data:res.data});renderAll();ufo();return schedule(t+TTL)}
   const until=t+(res.limited||FAIL_WAIT);
   store.set({at:c.at,data:c.data,until});
   useSaved(c,(res.limited?'rate limited':'live feed unavailable'+(res.error?` (${res.error})`:''))+', retrying '+fStamp(until));
