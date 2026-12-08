@@ -491,24 +491,6 @@ function tick(){
  if(cur)$('#dcd').textContent=cd(cur,now).txt;
 }
 
-/* ---------- flying saucer: drifts across the screen whenever fresh live data arrives ---------- */
-let ufoOn=false;
-function ufo(){
- if(ufoOn||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return;ufoOn=true;
- const W=22,H=6,S=3,cv=document.createElement('canvas'),x=cv.getContext('2d'),f=(a,b,w,h,c)=>{x.fillStyle=c;x.fillRect(a,b,w,h)};
- cv.width=W;cv.height=H;cv.className='ufo';cv.setAttribute('aria-hidden','true');document.body.append(cv);
- f(7,0,8,1,'#d6d9e0');f(4,1,14,1,'#c4c8d2');f(1,2,20,1,'#e8e8e8');f(0,3,22,1,'#a9adb9');f(3,4,16,1,'#6f7484');f(7,5,8,1,'#45495a');   // plain metal disc
- const ltr=Math.random()<.5,top=innerHeight*(.1+Math.random()*.35),span=innerWidth+W*S*2,dur=Math.max(6e3,span*9),t0=performance.now();
- if(snd&&AC)try{const o=AC.createOscillator(),l=AC.createOscillator(),lg=AC.createGain(),g=AC.createGain(),t=AC.currentTime;   // wobbly sci-fi warble
-  o.type='sine';o.frequency.value=620;l.frequency.value=7;lg.gain.value=140;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.05,t+.3);g.gain.exponentialRampToValueAtTime(.0001,t+2.2);
-  l.connect(lg).connect(o.frequency);o.connect(g).connect(AC.destination);o.start(t);l.start(t);o.stop(t+2.3);l.stop(t+2.3)}catch(e){}
- const step=now=>{const p=(now-t0)/dur;
-  if(p>=1){cv.remove();ufoOn=false;return}
-  const px=ltr?-W*S+p*span:innerWidth+W*S-p*span-W*S,py=top+Math.sin(p*Math.PI*6)*14;
-  cv.style.transform=`translate(${Math.round(px)}px,${Math.round(py)}px)`;requestAnimationFrame(step)};
- requestAnimationFrame(step);
-}
-
 /* ---------- data feed: cache, rate limits, fallback ---------- */
 let feed={mode:'fallback',at:SNAP,note:''},loading=false,refreshT=0;
 const fStamp=t=>{const d=new Date(t),same=d.toDateString()==new Date().toDateString();
@@ -568,7 +550,7 @@ async function load(){
    return schedule(c.until);
   }
   const res=await fetchLL2(),t=Date.now();
-  if(res.data&&useData(res.data,'live',t)){store.set({at:t,data:res.data});renderAll();ufo();return schedule(t+TTL)}
+  if(res.data&&useData(res.data,'live',t)){store.set({at:t,data:res.data});renderAll();return schedule(t+TTL)}
   const until=t+(res.limited||FAIL_WAIT);
   store.set({at:c.at,data:c.data,until});
   useSaved(c,(res.limited?'rate limited':'live feed unavailable'+(res.error?` (${res.error})`:''))+', retrying '+fStamp(until));

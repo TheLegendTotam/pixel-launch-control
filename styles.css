@@ -102,5 +102,3 @@ footer p{margin:0 0 6px;max-width:80ch}
 .mk .flag.pin{position:absolute;top:2px;left:-6px;width:16px;height:11px;margin:0;box-shadow:0 0 0 1px #000}
 .card .ctry{display:flex;align-items:center;justify-content:center;gap:0;margin-top:8px;font-size:15px;color:var(--mut)}
 #dl .flag{margin:-4px 8px 0 2px}
-/* flying saucer */
-.ufo{position:fixed;left:0;top:0;width:66px;height:18px;image-rendering:pixelated;pointer-events:none;z-index:50;filter:drop-shadow(0 3px 0 rgba(0,0,0,.35))}

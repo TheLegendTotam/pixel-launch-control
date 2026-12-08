@@ -59,7 +59,6 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
 | 16-bit map | Coastline bands rendered once to `#map`; land is coloured by climate (`BIO` palettes, `biome(x,y)`). Then `drawNight()` paints the day/night layer on `#night`, which is redrawn every minute |
 | map/list, lineup, detail | `renderMarks()`, `spreadMarks()` (nudges overlapping pins apart in screen pixels), `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
 | router + ticker | `route()` (hash routes `#map`, `#lineup`, `#launch-<id>`), `tick()` every 250 ms |
-| flying saucer | `ufo()`, called from `load()` after a successful live fetch |
 | data feed | `showFeed()`, `renderAll()`, `useData()`, `useFallback()`, `fetchLL2()`, `schedule()`, `readCache()`, `load()`, then start-up |
 
 ## How live data works
@@ -188,7 +187,7 @@ Keep those properties if the server is ever changed, and keep it dependency-free
 - **Status pills use VT323 at 20px** (with hover tooltips), because 12px Pixelify made GO / TBD read as "80" / "T80".
 - **Climate-coloured map and a live day/night layer** (Nov 30, 2026), built on a feature branch and tested locally before merging. The night layer is a separate canvas, so the biome map is drawn only once.
 - **Country flags are drawn as pixel art** (Dec 1, 2026), not emoji, because Windows shows flag emoji as letters. They are generated in the page as `data:` images, so no new hosts and no CSP change. API country codes only pass if `FLAGS` has an own-property entry; countries without one show no flag.
-- **Flying saucer** (`ufo()`, Dec 1, 2026): a plain grey disc that crosses the screen only after a successful live fetch (first load, then every 15 minutes). It is skipped when the tab is hidden or the visitor prefers reduced motion, and warbles only if sound is on. Missed saucers are not replayed, by choice.
+- **Flying saucer removed** (Dec 8, 2026): a saucer that crossed the screen after each live fetch was added on Dec 1 and taken out a week later at the owner's request.
 - **Repository history was rewritten and the remote recreated** (Nov 30, 2026) to remove personal details from commit metadata, before the repo went public.
 
 ## Status and possible next steps
