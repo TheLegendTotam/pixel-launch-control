@@ -57,8 +57,9 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
 | pixel helpers, 16-bit sprites, scenes | `build()` makes a sprite from a spec; `sprite(k)` caches them lazily; `mkScene()` runs the row and pad animations |
 | time | `cd()` (countdown text), `fLoc`, `fUtc` |
 | 16-bit map | Coastline bands rendered once to `#map`; land is coloured by climate (`BIO` palettes, `biome(x,y)`). Then `drawNight()` paints the day/night layer on `#night`, which is redrawn every minute |
-| map/list, lineup, detail | `renderMarks()`, `spreadMarks()` (nudges overlapping pins apart in screen pixels), `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
+| map/list, lineup, detail | `renderMarks()`, `spreadMarks()` (pushes overlapping pins apart in screen pixels and keeps them inside the frame), `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
 | router + ticker | `route()` (hash routes `#map`, `#lineup`, `#launch-<id>`), `tick()` every 250 ms |
+| holiday decorations | Draped C9 bulbs around the map frame (one pixel-art canvas, `.xlights`, redrawn by a ResizeObserver; seeded so the string hangs the same way every visit), a Santa hat on the title's P (`.hat`, tip flopping left), a snowdrift under the title (`.drift`) and snowfall behind the header (`.snow`). Shown only Dec 1 to Jan 6 by the visitor's local date |
 | data feed | `showFeed()`, `renderAll()`, `useData()`, `useFallback()`, `fetchLL2()`, `schedule()`, `readCache()`, `load()`, then start-up |
 
 ## How live data works
@@ -81,6 +82,8 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
 ## World map
 
 - **Geometry:** the map is a 360×145 canvas, 1 px = 1°: x → longitude `x - 179.5`, y → latitude `85 - y` (85°N to 60°S).
+  - Everything is computed in those coordinates, then drawn rotated `SHIFT` (20°) east by `putWrapped()`, so the view runs 160°W to 160°W the long way round. This keeps Mahia (NZ, 178°E) off the right edge; the Aleutians and Chukotka wrap to the right.
+  - Pins use `mapX(lon)`, which applies the same shift.
 - **Climate biomes:** every land pixel gets a 5-tone palette from `BIO`, chosen by `biome(x,y)` from rough latitude/longitude boxes.
   - Biomes: `ice`, `tun` tundra, `tai` taiga, `jun` rainforest, `sav` savanna, `des` desert, `out` outback, `mtn` mountains, and `temp` (the original olive).
   - Borders are wobbled with `vn()` noise and dithered with `hash()`.
@@ -187,6 +190,8 @@ Keep those properties if the server is ever changed, and keep it dependency-free
 - **Status pills use VT323 at 20px** (with hover tooltips), because 12px Pixelify made GO / TBD read as "80" / "T80".
 - **Climate-coloured map and a live day/night layer** (Nov 30, 2026), built on a feature branch and tested locally before merging. The night layer is a separate canvas, so the biome map is drawn only once.
 - **Country flags are drawn as pixel art** (Dec 1, 2026), not emoji, because Windows shows flag emoji as letters. They are generated in the page as `data:` images, so no new hosts and no CSP change. API country codes only pass if `FLAGS` has an own-property entry; countries without one show no flag.
+- **Holiday decorations are date-limited** (Dec 10, 2026): they switch themselves on Dec 1 and off after Jan 6, so nothing has to be removed after the season. To retire them for good, delete the `holiday decorations` section in `script.js` and its CSS block at the end of `styles.css`. The bulbs glow steadily (no blinking), and snowfall stays still for visitors who prefer reduced motion.
+- **Map view shifted 20° east** (Dec 10, 2026) so the Rocket Lab LC-1 pin (Mahia, NZ) no longer sits on the edge of the frame.
 - **Flying saucer removed** (Dec 8, 2026): a saucer that crossed the screen after each live fetch was added on Dec 1 and taken out a week later at the owner's request.
 - **Repository history was rewritten and the remote recreated** (Nov 30, 2026) to remove personal details from commit metadata, before the repo went public.
 

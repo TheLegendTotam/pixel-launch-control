@@ -308,6 +308,10 @@ const fUtc=t=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
 
 /* ---------- 16-bit map ---------- */
 let drawNight=()=>{};
+/* The map is computed with 1 px = 1 degree from 180W, then drawn rotated SHIFT degrees east, so the view runs
+   160W to 200E (= 160W): pads near the date line (Mahia, NZ) sit clear of the edge and the Aleutians wrap round. */
+const SHIFT=20,mapX=lon=>(((lon+180-SHIFT)%360+360)%360)/360*100;
+const putWrapped=(ctx,img)=>{ctx.putImageData(img,-SHIFT,0,SHIFT,0,360-SHIFT,145);ctx.putImageData(img,360-SHIFT,0,0,0,SHIFT,145)};
 const B=[[85,[[-90,-62],[-60,-20],[12,28],[45,62]]],[80,[[-120,-75],[-72,-18],[52,68],[92,108]]],[75,[[-125,-80],[-58,-20],[66,180]]],
 [70,[[-180,-168],[-166,-140],[-140,-62],[-55,-20],[12,180]]],[65,[[-166,-140],[-140,-95],[-78,-62],[-50,-42],[-24,-13],[5,18],[25,180]]],
 [60,[[-165,-95],[-80,-58],[-6,0],[8,18],[22,140],[155,165]]],[55,[[-128,-82],[-78,-55],[-10,-6],[-5,2],[4,140]]],[50,[[-125,-55],[-2,47],[54,135],[140,145]]],
@@ -368,7 +372,7 @@ const B=[[85,[[-90,-62],[-60,-20],[12,28],[45,62]]],[80,[[-120,-75],[-72,-18],[5
   else{const q=dist[i];if(q==1)c=SEA[0];else if(q==2)c=SEA[1];else if(q<=4)c=SEA[(x+y)%2?2:3];else{const n=vn(x,y,11);c=n>.55?SEA[(x+y)%2?3:4]:SEA[(x^y)&1?4:5]}
    if(q>2&&((y==Math.round(85)&&x%2==0)||(x%30==0&&y%3==0)||(y%30==25&&x%3==0)))c=y==85?rgb('#5d93bf'):rgb('#2f6894')}
   d[i*4]=c[0];d[i*4+1]=c[1];d[i*4+2]=c[2];d[i*4+3]=255}
- m.putImageData(im,0,0);
+ putWrapped(m,im);
 
  /* Day / night: a separate transparent layer (#night) over the map, under the pins. The sun's position comes from
     the standard low-precision solar formulas (about 1 degree accurate), redrawn once a minute. Night is a blue tint
@@ -391,7 +395,7 @@ const B=[[85,[[-90,-62],[-60,-20],[12,28],[45,62]]],[80,[[-120,-75],[-72,-18],[5
     dark[i]=st;nd[i*4]=8;nd[i*4+1]=12;nd[i*4+2]=40;nd[i*4+3]=Math.round(st*MAXA)}}
   for(const[x,y,warm]of LIGHTS){const i=(y*MW+x)*4,k=dark[y*MW+x];if(k<.99)continue;
    nd[i]=255;nd[i+1]=warm?214:240;nd[i+2]=warm?110:190;nd[i+3]=warm?230:190}
-  nx.putImageData(nim,0,0);
+  putWrapped(nx,nim);
  };
  drawNight();
 }
@@ -402,15 +406,19 @@ function renderMarks(){const nx=nextL();
  if(site&&!SITES[site])site=null;
  $('#marks').innerHTML=Object.entries(SITES).map(([k,s])=>{const n=L.filter(l=>l.s==k).length;if(!n||s.nomap)return '';
  const lat=Math.max(-58,Math.min(83,s.lat));
- return `<button class="mk" data-s="${k}" aria-pressed="${k==site}" style="left:${(s.lon+180)/360*100}%;top:${(85-lat)/145*100}%" aria-label="${esc(s.n)}, ${n} launches">${nx&&nx.s==k?'<i class="ping"></i>':''}${icon}${flag(s.cc,'pin')}<b>${n}</b><span class="bev">${esc(s.n)}</span></button>`}).join('');spreadMarks()}
-/* Nearby pads (e.g. Andøya and Esrange) would draw their pins on top of each other, so overlapping
-   pins are nudged sideways in screen pixels, keeping each cluster centred on its real position. */
+ return `<button class="mk" data-s="${k}" aria-pressed="${k==site}" style="left:${mapX(s.lon)}%;top:${(85-lat)/145*100}%" aria-label="${esc(s.n)}, ${n} launches">${nx&&nx.s==k?'<i class="ping"></i>':''}${icon}${flag(s.cc,'pin')}<b>${n}</b><span class="bev">${esc(s.n)}</span></button>`}).join('');spreadMarks()}
+/* Nearby pads (e.g. Andøya and Esrange) would draw their pins on top of each other, so pins that overlap on screen
+   are pushed apart sideways, each pair by half the overlap, a few rounds until nothing overlaps, and kept inside the map frame. */
 function spreadMarks(){
- if(!$('#marks').clientWidth)return;   // map hidden: sizes are 0, try again when it is shown
- const P=$$('#marks .mk').map(b=>(b.style.marginLeft='',{b})).map(o=>({...o,x:o.b.offsetLeft,y:o.b.offsetTop,w:o.b.offsetWidth+8,h:o.b.offsetHeight})).sort((a,b)=>a.x-b.x);
- P.forEach((p,i)=>{p.nx=p.x;p.g=i;for(const q of P.slice(0,i))if(Math.abs(q.y-p.y)<p.h&&p.nx<q.nx+q.w){p.nx=q.nx+q.w;p.g=q.g}});
- for(const g of new Set(P.map(p=>p.g))){const G=P.filter(p=>p.g==g),off=G.reduce((a,p)=>a+p.x-p.nx,0)/G.length;
-  if(G.length>1)for(const p of G)p.b.style.marginLeft=Math.round(p.nx+off-p.x)+'px'}
+ const MW=$('#marks').clientWidth;if(!MW)return;   // map hidden: sizes are 0, try again when it is shown
+ const P=$$('#marks .mk').map(b=>(b.style.marginLeft='',{b})).map(o=>({...o,x:o.b.offsetLeft,y:o.b.offsetTop,w:o.b.offsetWidth+8,h:o.b.offsetHeight}));
+ P.forEach(p=>p.nx=p.x);
+ for(let k=0,moved=true;moved&&k<40;k++){moved=false;
+  P.sort((p,q)=>p.nx-q.nx);
+  for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const p=P[i],q=P[j],o=(p.w+q.w)/2-(q.nx-p.nx);
+   if(o>.5&&Math.abs(p.y-q.y)<Math.max(p.h,q.h)){p.nx-=o/2;q.nx+=o/2;moved=true}}
+  for(const p of P)p.nx=Math.max(p.w/2,Math.min(MW-p.w/2,p.nx))}
+ for(const p of P){const d=Math.round(p.nx-p.x);if(d)p.b.style.marginLeft=d+'px'}
 }
 let spreadT=0;addEventListener('resize',()=>{cancelAnimationFrame(spreadT);spreadT=requestAnimationFrame(spreadMarks)});
 $('#marks').addEventListener('click',e=>{const b=e.target.closest('.mk');if(!b)return;site=site==b.dataset.s?null:b.dataset.s;renderList()});
@@ -489,6 +497,64 @@ function tick(){
  const nx=nextL()||order[0],c=cd(nx,now);
  $('#hero').href='#launch-'+nx.id;$('#hcd').textContent=c.txt;$('#hm').textContent=`${nx.m} · ${R[nx.r].n} · ${SITES[nx.s].n}`;
  if(cur)$('#dcd').textContent=cd(cur,now).txt;
+}
+
+/* ---------- holiday decorations: only from Dec 1 to Jan 6 (visitor's local date), so nothing needs removing after the season ---------- */
+{
+ const d=new Date();
+ if(d.getMonth()==11||(d.getMonth()==0&&d.getDate()<=6)){
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // C9 bulbs on a loosely draped wire around the map frame, drawn as pixel art (2 screen px per pixel) on one canvas.
+  // Clip points, sag depth, bulb spacing and tilt all vary a little (seeded, so the string hangs the same way every visit).
+  // Bulbs stand upright along the top and hang down along the sides and bottom. They glow steadily: no blinking.
+  const wrap=$('.mapwrap'),lc=document.createElement('canvas'),PX=2,M=24;
+  lc.className='xlights';lc.setAttribute('aria-hidden','true');$('#marks').before(lc);wrap.classList.add('xmas');
+  const COL=[['#ff4a3d','#ffb3a8','#b3241c'],['#ffb52e','#ffe6a0','#c27a10'],['#3fe06a','#b8ffc8','#1f9a3e'],['#4a8cff','#b9d4ff','#2552b8'],['#ff7a2e','#ffc9a0','#b84a12']];
+  const SPR=COL.map(([B,H,S])=>{const k=document.createElement('canvas');k.width=5;k.height=9;const g=k.getContext('2d'),C={B,H,S,k:'#2a5a32',K:'#1b3d22'};
+   ['..B..','.HBB.','.HBS.','HHBBS','HBBBS','BBBSS','.BSS.','.kkk.','.KKK.'].forEach((r,y)=>[...r].forEach((ch,x)=>{if(C[ch]){g.fillStyle=C[ch];g.fillRect(x,y,1,1)}}));return k});
+  const drawLights=()=>{
+   const W=Math.ceil((wrap.offsetWidth+2*M)/PX),H=Math.ceil((wrap.offsetHeight+2*M)/PX);if(!wrap.offsetWidth)return;
+   lc.width=W;lc.height=H;lc.style.width=W*PX+'px';lc.style.height=H*PX+'px';
+   const g=lc.getContext('2d'),e=M/PX+1,bulbs=[];g.imageSmoothingEnabled=false;
+   // sides: start, end, sag direction, sag depth, bulb "up" angle (0 = upright)
+   const SIDES=[[[e,e],[W-1-e,e],[0,1],1.5,0],[[W-1-e,e],[W-1-e,H-1-e],[1,0],2.5,Math.PI],[[W-1-e,H-1-e],[e,H-1-e],[0,1],5,Math.PI],[[e,H-1-e],[e,e],[-1,0],2.5,Math.PI]];
+   let n0=0;
+   SIDES.forEach(([[x0,y0],[x1,y1],[sx,sy],D,up],si)=>{
+    const len=Math.hypot(x1-x0,y1-y0),n=Math.max(2,Math.round(len/17)),T=[0];
+    for(let k=1;k<n;k++)T.push((k+(hash(k,si+9)-.5)*.5)/n);T.push(1);
+    for(let k=0;k<n;k++){const t0=T[k],t1=T[k+1],d=D*(.6+.8*hash(k,si+3)),steps=Math.ceil((t1-t0)*len);
+     const at=f=>{const t=t0+(t1-t0)*f,o=d*Math.sin(Math.PI*f);return[x0+(x1-x0)*t+sx*o,y0+(y1-y0)*t+sy*o]};
+     g.fillStyle='#1f4226';for(let j=0;j<=steps;j++){const[x,y]=at(j/steps);g.fillRect(Math.round(x),Math.round(y),1,1)}   // wire
+     const[bx,by]=at(.5+(hash(k,si+17)-.5)*.3);bulbs.push([Math.round(bx),Math.round(by),up+(hash(k,si+29)-.5)*.6,(n0+k)%COL.length])}
+    n0+=n});
+   for(const[x,y,an,ci]of bulbs){const cx=x+Math.round(-Math.sin(an)*5),cy=y+Math.round(-Math.cos(an)*5);   // soft glow around the glass
+    for(const[r,al]of[[6,.1],[4,.16]]){g.fillStyle=COL[ci][0];g.globalAlpha=al;for(let dy=-r;dy<=r;dy++){const w=Math.round(Math.sqrt(r*r-dy*dy));g.fillRect(cx-w,cy+dy,w*2+1,1)}}}
+   g.globalAlpha=1;
+   for(const[x,y,an,ci]of bulbs){g.save();g.translate(x+.5,y+.5);g.rotate(-an);g.drawImage(SPR[ci],-2.5,-9);g.restore()}
+  };
+  if(window.ResizeObserver)new ResizeObserver(drawLights).observe(wrap);else{drawLights();addEventListener('resize',drawLights)}
+  // a pixel Santa hat on the P of the title; its tip flops to the left so the rest of the word stays clear
+  const hat=document.createElement('canvas'),hg=hat.getContext('2d'),HC={R:'#d42a2a',L:'#ff5a4a',D:'#9e1b1b',W:'#ffffff',G:'#cfd9e3'};
+  hat.width=16;hat.height=12;hat.className='hat';hat.setAttribute('aria-hidden','true');
+  ['.....RRRRR......','...RRLLRRRD.....','..RRLRRRRRRD....','.RRD.RRRRRRDD...','.RD..RLRRRRRD...','WW...RLRRRRRDD..',
+   'WWW.RLRRRRRRRD..','GWW.RLRRRRRRRDD.','.G..RRRRRRRRRRD.','..WWWWWWWWWWWWWW','..WWWWWWWWWWWWWG','..GGGGGGGGGGGGGG']
+   .forEach((r,y)=>[...r].forEach((ch,x)=>{if(HC[ch]){hg.fillStyle=HC[ch];hg.fillRect(x,y,1,1)}}));
+  $('h1').prepend(hat);
+  // a pixel snowdrift under the title, and gentle snowfall behind the header (3 screen px per snow pixel)
+  const top=$('.top'),h1=$('h1'),dr=document.createElement('canvas'),dx=dr.getContext('2d'),sc=document.createElement('canvas'),sx=sc.getContext('2d');
+  dr.className='drift';sc.className='snow';dr.setAttribute('aria-hidden','true');sc.setAttribute('aria-hidden','true');h1.after(dr);top.prepend(sc);
+  let F=[],W=0,H=0;
+  const drift=()=>{const w=dr.width=Math.max(8,Math.round(h1.offsetWidth/3));dr.height=6;dr.style.width=w*3+'px';
+   for(let x=0;x<w;x++){const h=Math.max(0,Math.min(6,Math.round((3.4+Math.sin(x*.09)*1.4+Math.sin(x*.031+2)*.9)*Math.min(1,x/6,(w-1-x)/6))));   // soft rolling mound, tapered ends
+    if(!h)continue;dx.fillStyle='#e4edf5';dx.fillRect(x,6-h,1,h);dx.fillStyle='#b9c9da';dx.fillRect(x,5,1,1);dx.fillStyle='#ffffff';dx.fillRect(x,6-h,1,1)}};
+  const draw=()=>{sx.clearRect(0,0,W,H);for(const f of F){sx.fillStyle=f.b?'#ffffff':'rgba(214,228,242,.75)';sx.fillRect(Math.round(f.x+Math.sin(f.p)*1.2),Math.round(f.y),f.b?2:1,f.b?2:1)}};
+  const size=()=>{W=sc.width=Math.ceil(top.clientWidth/3);H=sc.height=Math.ceil(top.clientHeight/3);
+   F=Array.from({length:Math.min(70,Math.round(W*H/100))},()=>({x:Math.random()*W,y:Math.random()*H,v:.06+Math.random()*.16,p:Math.random()*6,b:Math.random()<.25}));
+   drift();draw()};
+  const fall=()=>{for(const f of F){f.y+=f.v;f.p+=.03;if(f.y>H+2){f.y=-2;f.x=Math.random()*W}}draw();requestAnimationFrame(fall)};
+  size();if(!still)requestAnimationFrame(fall);
+  let rz=0;addEventListener('resize',()=>{cancelAnimationFrame(rz);rz=requestAnimationFrame(size)});
+ }
 }
 
 /* ---------- data feed: cache, rate limits, fallback ---------- */
