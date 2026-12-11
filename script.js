@@ -29,6 +29,7 @@ const R={
  spec:{n:'Spectrum',hm:28,cw:9,st:[[24,'#efefef'],[4,'#17171a'],[8,'#efefef']],fa:{h:10,w:9,c:'#2a2a31'},fact:'Two-stage rocket from Germany’s Isar Aerospace.'},
  vik:{n:'Vikram-I',hm:20,cw:7,st:[[16,'#f0f0f0'],[2,'#ff7a1a'],[8,'#f0f0f0']],fa:{h:6,w:7,c:'#f0f0f0'},fact:'Skyroot Aerospace’s first orbital rocket, mostly solid-fuel.'},
  sslv:{n:'SSLV',hm:34,cw:9,st:[[26,'#efefef'],[4,'#6f82a3'],[14,'#efefef']],fa:{h:14,w:9,c:'#f4f4f4'},fact:'ISRO’s small launcher: three solid stages plus a liquid trim module.'},
+ ss:{n:'Starship',hm:124,cw:13,draw:()=>buildSS(13),fact:'Super Heavy booster (33 Raptor engines) plus the Starship upper stage: the tallest, most powerful rocket ever flown, built to be fully reusable.'},
  zep:{n:'Zéphyr',hm:19,cw:7,st:[[16,'#2c3d6e'],[2,'#ffffff'],[6,'#2c3d6e']],fa:{h:6,w:7,c:'#ffffff'},fact:'Small French launcher from Latitude, on its first flight.'}
 };
 /* Built-in snapshot (Nov 29, 2026): shown until live data arrives, and whenever the live feed can't be reached. */
@@ -84,7 +85,7 @@ const compact=x=>({id:x.id,slug:x.slug,name:x.name,net:x.net,np:x.net_precision&
 const SITE_ALIAS={vsfb:['Vandenberg'],cape:['Cape Canaveral','Kennedy Space Center'],wal:['Wallops'],kou:['Guiana','Kourou'],and:['Andøya','Andoya'],
  hai:['Haiyang'],jiu:['Jiuquan'],wen:['Wenchang'],shar:['Satish Dhawan','Sriharikota'],mah:['Mahia','Onenui'],etl:['Etlaq','Duqm']};
 const ROCKET_ALIAS={f9:['Falcon 9'],fh:['Falcon Heavy'],kin:['Kinetica 1','Kinetica-1'],kz11:['Kuaizhou 11','Kuaizhou-11'],lm12:['Long March 12'],
- a62:['Ariane 62'],vegc:['Vega C','Vega-C'],el:['Electron'],spec:['Spectrum'],vik:['Vikram-1','Vikram 1','Vikram-I'],sslv:['SSLV'],zep:['Zephyr','Zéphyr']};
+ a62:['Ariane 62'],vegc:['Vega C','Vega-C'],el:['Electron'],spec:['Spectrum'],vik:['Vikram-1','Vikram 1','Vikram-I'],ss:['Starship'],sslv:['SSLV'],zep:['Zephyr','Zéphyr']};
 /* Approximate heights (m) for rockets that have no hand-drawn sprite yet. */
 const HEIGHTS=[['starship',121],['newglenn',98],['soyuz',46],['vulcan',62],['atlasv',58],['h3',57],['h2a',53],['pslv',44],['lvm3',43],['gslv',50],
  ['longmarch',50],['zhuque',49],['tianlong',52],['ceres',20],['kuaizhou',20],['jielong',23],['gravity',30],['neutron',43],['antares',42],['minotaur',24],
@@ -224,13 +225,51 @@ function build(s){
  const x0=cx-(cw-1)/2,x1=cx+(cw-1)/2;
  if(s.legs){for(let i=8;i<26;i++){g[H-i][x0]='#16161a';g[H-i][x1]='#16161a'}for(const[x,yy]of[[x0-1,H-2],[x0-2,H-2],[x1+1,H-2],[x1+2,H-2],[x0-1,H-3],[x1+1,H-3]])g[yy][x]='#16161a'}
  if(s.fins){const top=H-2-6-s.st[0][0]-s.st[1][0]+1;for(let r=0;r<4;r++)for(const x of[x0-1,x0-2,x1+1,x1+2])g[top+r][x]=r%2?'#4a4a55':'#8a8a99'}
+ return finish(g,W,H,cx,engs,x0);
+}
+function finish(g,W,H,cx,eng,bodyL){
  const out=g.map(r=>r.slice());
  for(let j=0;j<H;j++)for(let i=0;i<W;i++)if(!g[j][i]&&((g[j-1]||[])[i]||(g[j+1]||[])[i]||g[j][i-1]||g[j][i+1]))out[j][i]='#0a0a0f';
  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');
  out.forEach((r,j)=>r.forEach((col,i)=>{if(col){c.fillStyle=col;c.fillRect(i,j,1,1)}}));
- return{W,H,cx,img:cv,eng:engs,bodyL:x0};
+ return{W,H,cx,img:cv,eng,bodyL};
 }
-const SPR={};const sprite=k=>SPR[k]||(SPR[k]=build(R[k]));
+/* Starship has its own drawing: stainless body, black heat-shield tiles on the ship's windward
+   side, vented hot-staging ring, grid fins on the booster, and two pairs of flaps on the ship. */
+function buildSS(cw){
+ const W=cw+12,H=143,cx=(W-1)/2,x0=cx-(cw-1)/2,x1=cx+(cw-1)/2,g=Array.from({length:H},()=>Array(W).fill(null));
+ const ST='#c4c8d0',TL='#26272e',put=(x,y,c)=>{if(y>=0&&y<H&&x>=0&&x<W)g[y][x]=c};
+ // one body row of width w; tiles covers the left share of it (ship only)
+ const row=(y,w,{tiles=0,seam=false,soot=0,chine=false}={})=>{const l=cx-(w-1)/2;
+  for(let i=0;i<w;i++){const a=shadeAt(i,w);let c=ST;
+   if(i<Math.round(w*tiles))c=(i+(y>>1))%2?TL:'#2c2d34';
+   else{if(seam)c=sh(c,-.07);if(soot)c=sh(c,-soot);if(chine&&i==2)c='#8d929c'}
+   put(l+i,y,a&&c==ST?sh(c,a):a?sh(c,a*.5):c)}};
+ let y=H-2;
+ // engine bells peeking out under the skirt
+ for(const[w,c]of[[cw-4,'#3d3d48'],[cw-4,'#7b7b8c'],[cw-2,'#2e2e36']]){const l=cx-(w-1)/2;for(let i=0;i<w;i++)put(l+i,y,c);y--}
+ // Super Heavy booster: 78 rows, sooty at the bottom, seams every 5 rows, a raceway down one side
+ const BH=78;for(let i=0;i<BH;i++)row(y-i,cw,{seam:i%5==4,soot:i<6?.32-i*.05:0,chine:true});
+ const bTop=y-BH+1;y-=BH;
+ // grid fins: chunky lattices sticking out both sides just under the ring
+ for(let r=0;r<6;r++)for(const sg of[-1,1])for(let k=1;k<=3;k++)put(sg<0?x0-k:x1+k,bTop+2+r,(r+k)%2?'#4a4a55':'#9a9eae');
+ // hot-staging ring: dark band with silver vent ribs
+ for(let r=0;r<4;r++){const yy=y-r;for(let i=x0;i<=x1;i++)put(i,yy,r==0||r==3?'#3a3c45':(i%2?'#16161b':'#8a8f99'))}
+ y-=4;
+ // Starship upper stage: 38 rows of barrel, then an 18-row ogive nose
+ const SB=38,NH=18,TF=.38;
+ for(let i=0;i<SB;i++)row(y-i,cw,{tiles:TF,seam:i%5==4});
+ const sBot=y;y-=SB;
+ for(let i=0;i<NH;i++){const t=(i+1)/NH,w=Math.max(3,2*Math.round((cw*Math.pow(Math.sin(t*Math.PI/2),.75)-1)/2)+1);row(y-(NH-1-i),w,{tiles:TF})}
+ const nTop=y-NH+1;
+ // aft flaps: big, dark, flared at the bottom of the ship
+ for(let r=0;r<12;r++){const out=r<3?1:r<8?3:2;for(const sg of[-1,1])for(let k=1;k<=out;k++)put(sg<0?x0-k:x1+k,sBot-1-r,k==out?'#3a3c45':'#1d1e24')}
+ // forward flaps: smaller, up on the nose
+ for(let r=0;r<8;r++){const yy=nTop+8+r,edge=g[yy].findIndex(v=>v),redge=W-1-[...g[yy]].reverse().findIndex(v=>v),out=r<2?1:2;
+  for(const sg of[-1,1])for(let k=1;k<=out;k++)put(sg<0?edge-k:redge+k,yy,k==out?'#3a3c45':'#1d1e24')}
+ return finish(g,W,H,cx,[[0,cw-2]],x0);
+}
+const SPR={};const sprite=k=>SPR[k]||(SPR[k]=R[k].draw?R[k].draw():build(R[k]));
 
 const FR=['#ffffff','#fff6c2','#ffe066','#ffb02e','#ff7a1a','#e84a1c','#b02a17','#6e1a12'];
 function flame(ctx,x,y,w,len){
