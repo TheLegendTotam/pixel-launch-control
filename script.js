@@ -462,11 +462,26 @@ $('#sim').addEventListener('click',()=>{
  timers.push(setTimeout(()=>{beep(880,.45);liftoffFX();dS.launch()},2700));
  timers.push(setTimeout(()=>{$('#sim').disabled=false;$('#sim').textContent='↺ Reset pad'},6500));
 });
+/* Watch links: a fixed list of official pages we chose and checked by hand. URLs from the
+   API are never used (see the security notes at the top); anything else gets a YouTube
+   search, where only the search words come from launch data, URL-encoded. */
+const WATCH=[[/spacex/i,'SpaceX.com','https://www.spacex.com/launches/'],[/rocket lab/i,'Rocket Lab','https://rocketlabcorp.com/'],
+ [/united launch alliance/i,'ULA on YouTube','https://www.youtube.com/unitedlaunchalliance'],[/arianespace/i,'Arianespace on YouTube','https://www.youtube.com/arianespace'],
+ [/indian space research|\bisro\b/i,'ISRO on YouTube','https://www.youtube.com/@isroofficial5866'],[/\bnasa\b|national aeronautics/i,'NASA+','https://plus.nasa.gov/'],
+ [/blue origin/i,'Blue Origin on YouTube','https://www.youtube.com/@blueorigin'],[/firefly/i,'Firefly on YouTube','https://www.youtube.com/@FireflySpace'],
+ [/japan aerospace|\bjaxa\b|mitsubishi heavy/i,'JAXA on YouTube','https://www.youtube.com/user/jaxachannel']];
+function watchLink(l){
+ const w=WATCH.find(([re])=>re.test(l.p));
+ if(w)return{href:w[2],txt:'▶ Watch live: '+w[1],note:'Official stream page. Opens in a new tab.'};
+ return{href:'https://www.youtube.com/results?search_query='+encodeURIComponent(`${R[l.r].n} ${l.m} launch live`),txt:'▶ Find a stream on YouTube',
+  note:'No official stream page on file for '+l.p+', so this searches YouTube. Streams may be unofficial.'};
+}
 function fillInfo(l){
  const r=R[l.r],S=SITES[l.s];
  $('#dp').textContent=l.p;$('#dm').textContent=`${r.n} · ${l.m}`;$('#df').textContent=r.fact;
  $('#dl').innerHTML=[['Launch site',`${S.n}, ${S.c}`,flag(S.cc)],['Your time',l.t?fLoc(l.t):'NET '+l.net],['UTC',l.t?fUtc(l.t):'Time not set yet'],
   ['Status',STATUS_TXT[l.st]||l.st],['Height','≈ '+r.hm+' m']].map(([a,b,pre=''])=>`<dt>${a}</dt><dd>${pre}${esc(b)}</dd>`).join('');
+ const w=watchLink(l),wa=$('#watch');wa.href=w.href;wa.textContent=w.txt;$('#wnote').textContent=w.note;
 }
 function openDetail(l){
  cur=l;clearT();if(dS){dS.keep=false;active.delete(dS)}

@@ -57,7 +57,7 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
 | pixel helpers, 16-bit sprites, scenes | `build()` makes a sprite from a spec; `sprite(k)` caches them lazily; `mkScene()` runs the row and pad animations |
 | time | `cd()` (countdown text), `fLoc`, `fUtc` |
 | 16-bit map | Coastline bands rendered once to `#map`; land is coloured by climate (`BIO` palettes, `biome(x,y)`). Then `drawNight()` paints the day/night layer on `#night`, which is redrawn every minute |
-| map/list, lineup, detail | `renderMarks()`, `spreadMarks()` (pushes overlapping pins apart in screen pixels and keeps them inside the frame), `renderList()`, `renderRow()`, `fillInfo()`, `openDetail()` |
+| map/list, lineup, detail | `renderMarks()`, `spreadMarks()` (pushes overlapping pins apart in screen pixels and keeps them inside the frame), `renderList()`, `renderRow()`, `WATCH` + `watchLink()` (the detail page's watch-live button), `fillInfo()`, `openDetail()` |
 | router + ticker | `route()` (hash routes `#map`, `#lineup`, `#launch-<id>`), `tick()` every 250 ms |
 | holiday decorations | Draped C9 bulbs around the map frame (one pixel-art canvas, `.xlights`, redrawn by a ResizeObserver; seeded so the string hangs the same way every visit), a Santa hat on the title's P (`.hat`, tip flopping left), a snowdrift under the title (`.drift`) and snowfall behind the header (`.snow`). Shown only Dec 1 to Jan 6 by the visitor's local date |
 | data feed | `showFeed()`, `renderAll()`, `useData()`, `useFallback()`, `fetchLL2()`, `schedule()`, `readCache()`, `load()`, then start-up |
@@ -101,7 +101,7 @@ dev/serve.mjs     Local-only preview server, zero dependencies (git-ignored)
   - Text goes through `clean()`: control, zero-width and bidi characters stripped, whitespace collapsed, length capped.
   - IDs and keys are reduced to `[a-z0-9-]`; numbers must be finite and in range.
   - Statuses are looked up with an own-property check (`hasOwnProperty`), so values like `constructor` or `__proto__` fall through to TBD.
-  - **Never** use URLs or images from the API.
+  - **Never** use URLs or images from the API. The watch-live button only links to the hand-checked official pages in `WATCH`, or to a YouTube search whose query (rocket and mission names) is URL-encoded.
 - **HTML output:** anything that isn't a constant must go through `esc()` inside `innerHTML` templates, or be set with `textContent`. Only sanitised IDs and keys, whitelisted statuses and numbers may be interpolated raw.
 - **Routing:** check `Object.prototype.hasOwnProperty.call(byId, id)` before opening a launch, never a plain `byId[id]` truthiness check.
 - **CSP** (meta tag in `index.html`): `default-src 'none'`, scripts, styles and fonts from `'self'`, `connect-src https://ll.thespacedevs.com` only. `style-src` allows `'unsafe-inline'` because markers and cards use inline `style` attributes. **Adding any new external host means updating the CSP.** No inline `<script>`, no `eval`.
@@ -191,6 +191,7 @@ Keep those properties if the server is ever changed, and keep it dependency-free
 - **Climate-coloured map and a live day/night layer** (Nov 30, 2026), built on a feature branch and tested locally before merging. The night layer is a separate canvas, so the biome map is drawn only once.
 - **Country flags are drawn as pixel art** (Dec 1, 2026), not emoji, because Windows shows flag emoji as letters. They are generated in the page as `data:` images, so no new hosts and no CSP change. API country codes only pass if `FLAGS` has an own-property entry; countries without one show no flag.
 - **Holiday decorations are date-limited** (Dec 10, 2026): they switch themselves on Dec 1 and off after Jan 6, so nothing has to be removed after the season. To retire them for good, delete the `holiday decorations` section in `script.js` and its CSS block at the end of `styles.css`. The bulbs glow steadily (no blinking), and snowfall stays still for visitors who prefer reduced motion.
+- **Watch-live links from a fixed list** (Dec 10, 2026): each launch page links to the provider's official stream page (`WATCH`, matched by provider name), else to a YouTube search. The API's own video links were rejected: they need `mode=detailed` (about 880 KB per fetch instead of a small reply), exist for only a few launches days ahead, and would mean trusting URLs from the API. Links open in a new tab with `rel="noopener noreferrer"`; the CSP doesn't restrict link navigation, so it is unchanged.
 - **Map view shifted 20° east** (Dec 10, 2026) so the Rocket Lab LC-1 pin (Mahia, NZ) no longer sits on the edge of the frame.
 - **Flying saucer removed** (Dec 8, 2026): a saucer that crossed the screen after each live fetch was added on Dec 1 and taken out a week later at the owner's request.
 - **Repository history was rewritten and the remote recreated** (Nov 30, 2026) to remove personal details from commit metadata, before the repo went public.
@@ -201,4 +202,3 @@ Keep those properties if the server is ever changed, and keep it dependency-free
 - **Ideas (not started; each needs approval):**
   - hand-drawn sprites for more rockets that currently get the generic one
   - named pins for more launch sites (Baikonur, Starbase, Tanegashima, etc.)
-  - an optional link to each launch's official page (would need the CSP and URL-safety rules above)
