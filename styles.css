@@ -46,6 +46,10 @@ h1{font:700 clamp(24px,3.6vw,40px)/1.05 var(--pf);margin:0;color:var(--gold);tex
 .mk b{position:absolute;top:0;right:-4px;font:700 12px/1 var(--pf);background:var(--fl);color:#1a0800;padding:2px 4px;border:2px solid;border-color:#ffb27a #8a3608 #8a3608 #ffb27a}
 .mk span{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:15px;display:none;z-index:3}
 .mk:hover span,.mk:focus-visible span,.mk[aria-pressed=true] span{display:block}
+/* Each pin is its own stacking context (transform), so a label can only rise above the
+   neighbouring pins if its whole pin does: lift the selected pin, and the hovered one higher. */
+.mk[aria-pressed=true]{z-index:4}
+.mk:hover,.mk:focus-visible{z-index:5}
 .ping{position:absolute;left:50%;bottom:2px;width:28px;height:28px;margin-left:-14px;border:2px solid var(--gold);transform:translateY(50%) scale(.3);opacity:0;animation:ping 1.8s steps(8) infinite;pointer-events:none}
 @keyframes ping{0%{transform:translateY(50%) scale(.3);opacity:1}100%{transform:translateY(50%) scale(2.2);opacity:0}}
 .legend{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--mut);margin:14px 0 0;font-size:15px}
